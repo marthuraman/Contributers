@@ -19,10 +19,10 @@ const shortDate = (dateISO: string) =>
   });
 
 export default async function LedgerPage() {
-  const data = await getStore().load();
+  const data = await getStore().load(true);
   const t = totals(data.contributions);
   const { pct, remainingPaise } = progress(data.settings, t.totalPaise);
-  const days = groupByDay(data.contributions);
+  const days = groupByDay(data.contributions, data.settings.showTopContributors);
   const chart = chartSeries(data.contributions);
   const maxChart = Math.max(1, ...chart.map((p) => p.totalPaise));
   const today = todayTotalPaise(data.contributions);
@@ -55,13 +55,13 @@ export default async function LedgerPage() {
         </div>
       </section>
 
+      {data.settings.showTopContributors && <ContributorRecognition leaders={topPublicContributors(data.contributions)} theme={data.settings.recognitionTheme} />}
+
       <dl className="ledger-metrics">
         <div className="ledger-metric metric-peach"><div className="metric-icon"><UsersRound size={20} aria-hidden /></div><div><dt>Contributors</dt><dd>{t.uniqueContributors.toLocaleString("en-IN")}</dd></div></div>
         <div className="ledger-metric metric-lilac"><div className="metric-icon"><HeartHandshake size={20} aria-hidden /></div><div><dt>Contributions</dt><dd>{t.count.toLocaleString("en-IN")}</dd></div></div>
         <div className="ledger-metric metric-yellow"><div className="metric-icon"><Wallet size={20} aria-hidden /></div><div><dt>Raised today</dt><dd>{formatINR(today)}</dd></div></div>
       </dl>
-
-      {data.settings.showTopContributors && <ContributorRecognition leaders={topPublicContributors(data.contributions)} theme={data.settings.recognitionTheme} />}
 
       <section className="daily-section" aria-labelledby="daily-title">
         <div className="ledger-section-heading">
@@ -92,7 +92,7 @@ export default async function LedgerPage() {
         )}
       </section>
 
-      <ContributionHistory days={days} />
+      <ContributionHistory days={days} theme={data.settings.recognitionTheme} />
 
       <footer className="ledger-footer">
         <span className="footer-shield"><ShieldCheck size={22} aria-hidden /></span>

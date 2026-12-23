@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { json, parseJson, route } from "@/server/http";
 import { ApiError } from "@/server/errors";
@@ -42,22 +43,10 @@ export const POST = route(async (request: NextRequest) => {
     });
   }
 
-  // Persist and validate the new draft columns before making anything public.
   batch.discardedFingerprints = discarded;
   batch.reviewDecisions = decisions;
-  await store.saveBatch(batch);
-
-  // Insert only new fingerprints: concurrent/overlapping imports must not overwrite old rows.
-  const inserted = new Set(await store.insertContributions(candidates));
-  const verifiedAdded = candidates.filter((c) => inserted.has(c.fingerprint) && c.status === "verified").length;
-  duplicates += candidates.length - inserted.size;
-  batch.publishedFingerprints = [...new Set([...batch.publishedFingerprints, ...inserted])];
-  batch.discardedFingerprints = discarded;
-  batch.reviewDecisions = decisions;
-  batch.finalizedAt = now;
-  await store.saveBatch(batch);
-  if (verifiedAdded) await store.markVerified(now);
-  await store.audit(actor, "batch.published",
-    `${verifiedAdded} verified public contributions; ${inserted.size - verifiedAdded} private ledger rows; ${duplicates} duplicates skipped; ${discarded.length} removed from ${batch.filename}.`);
-  return json({ ok: true, added: inserted.size, verifiedAdded, duplicates, removed: discarded.length, updated: 0 });
+  const result = await store.writeReview(batch, candidates, actor, true, duplicates);
+  revalidatePath("/");
+  revalidatePath("/fundraiser");
+  return json(result);
 });

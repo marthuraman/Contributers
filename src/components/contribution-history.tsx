@@ -1,16 +1,16 @@
 "use client";
 
-import { CalendarDays, HeartHandshake, Search, X } from "lucide-react";
+import { CalendarDays, Crown, HeartHandshake, Medal, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { formatINR } from "@/lib/fundraiser/money";
-import type { DayGroup } from "@/lib/fundraiser/types";
+import type { DayGroup, RecognitionTheme } from "@/lib/fundraiser/types";
 
 const dateLabel = (date: string) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString("en-IN", {
     weekday: "short", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata",
   });
 
-export function ContributionHistory({ days }: { days: DayGroup[] }) {
+export function ContributionHistory({ days, theme }: { days: DayGroup[]; theme: RecognitionTheme }) {
   const [query, setQuery] = useState("");
   const normalized = query.trim().toLowerCase();
   const filtered = useMemo(() => {
@@ -63,6 +63,20 @@ export function ContributionHistory({ days }: { days: DayGroup[] }) {
                 <div className="day-label"><span className="day-icon"><CalendarDays size={17} aria-hidden /></span><div><h3>{dateLabel(day.dateISO)}</h3><p>{day.count} {day.count === 1 ? "contribution" : "contributions"}</p></div></div>
                 <div className="day-total"><span>{normalized ? "Matching total" : "Day total"}</span><strong>{formatINR(day.totalPaise)}</strong></div>
               </header>
+              {!normalized && !!day.topContributors?.length && (
+                <div className={`daily-winners recognition-${theme}`}>
+                  <h4><Crown size={18} aria-hidden /> Daily top contributors</h4>
+                  <ol>
+                    {day.topContributors.map((leader, i) => (
+                      <li key={i} className={leader.rank === 1 ? "daily-winner-first" : ""}>
+                        <span className="daily-award" aria-hidden>{leader.rank === 1 ? <Crown size={18} /> : <Medal size={18} />}</span>
+                        <span className="daily-winner-name"><small>Rank {leader.rank}</small><strong>{leader.displayName}</strong></span>
+                        <strong className="daily-winner-amount">{formatINR(leader.totalPaise)}</strong>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
               <ul className="day-rows">
                 {day.contributions.map((c) => (
                   <li key={c.id} className="ledger-row">

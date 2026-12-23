@@ -13,6 +13,9 @@ import { DEFAULT_SETTINGS, RECOGNITION_THEMES, type Contribution, type Fundraise
  * The raw bank statement is never stored: only parsed, sanitized rows.
  */
 
+import { applyDeletion, type DeletionRequest, type DeletionResult } from "./deletion";
+import { ApiError } from "@/server/errors";
+
 export type StorageMode = "supabase" | "local";
 
 export function storageMode(): StorageMode {
@@ -24,12 +27,16 @@ export function storageMode(): StorageMode {
   return "local";
 }
 
+export interface ReviewWriteResult { ok: boolean; added: number; verifiedAdded: number; duplicates: number; removed: number; updated: number; }
+const reviewChanged = () => new ApiError("invalid_request", { message: "This import changed or was deleted. Reload the dashboard and open the latest draft." });
+
 export interface FundraiserStore {
   readonly mode: StorageMode;
-  load(): Promise<StoreData>;
+  load(publicOnly?: boolean): Promise<StoreData>;
   saveSettings(settings: FundraiserSettings): Promise<FundraiserSettings>;
   saveBatch(batch: ImportBatch): Promise<void>;
-  insertContributions(contributions: Contribution[]): Promise<string[]>;
+  writeReview(batch: ImportBatch, candidates: Contribution[], actor: string, publish: boolean, duplicates?: number): Promise<ReviewWriteResult>;
+  deleteRecords(request: DeletionRequest, actor: string): Promise<DeletionResult>;
   updateContribution(contribution: Contribution): Promise<void>;
   markVerified(at: string): Promise<void>;
   audit(actor: string, action: string, detail: string, fingerprint?: string): Promise<void>;
@@ -55,10 +62,11 @@ const LOCAL_FILE = path.join(process.cwd(), "data", "fundraiser-store.json");
 
 class LocalStore implements FundraiserStore {
   readonly mode: StorageMode = "local";
-  async load(): Promise<StoreData> {
+  async load(publicOnly = false): Promise<StoreData> {
     try {
       const parsed = JSON.parse(await readFile(LOCAL_FILE, "utf8")) as StoreData;
-      return parsed.version === 1 ? { ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } } : emptyData();
+      const data = parsed.version === 1 ? { ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } } : emptyData();
+      return publicOnly ? { ...data, contributions: data.contributions.filter((c) => c.status === "verified" && c.direction === "credit" && !c.isRefund), batches: [], audit: [] } : data;
     } catch {
       return emptyData();
     }
@@ -77,20 +85,37 @@ class LocalStore implements FundraiserStore {
   }
   async saveBatch(batch: ImportBatch) {
     const data = await this.load();
-    data.batches = [batch, ...data.batches.filter((b) => b.id !== batch.id)].sort((a, b) => b.importedAt.localeCompare(a.importedAt)).slice(0, 20);
+    data.batches = [batch, ...data.batches.filter((b) => b.id !== batch.id)].sort((a, b) => b.importedAt.localeCompare(a.importedAt));
     await this.save(data);
   }
-  async insertContributions(contributions: Contribution[]) {
+  async deleteRecords(request: DeletionRequest, actor: string) {
     const data = await this.load();
+    const result = applyDeletion(data, request, actor);
+    if (result.found) await this.save(data);
+    return result;
+  }
+  async writeReview(batch: ImportBatch, candidates: Contribution[], actor: string, publish: boolean, duplicates = 0): Promise<ReviewWriteResult> {
+    const data = await this.load();
+    const current = data.batches.find((b) => b.id === batch.id);
+    const known = new Set(current?.rows.map((r) => r.fingerprint) ?? []);
+    if (!current || current.finalizedAt || [...Object.keys(batch.reviewDecisions ?? {}), ...(batch.discardedFingerprints ?? []), ...candidates.map(c => c.fingerprint)].some(f => !known.has(f))) throw reviewChanged();
     const existing = new Set(data.contributions.map((c) => c.fingerprint));
-    const added = contributions.filter((c) => {
-      if (existing.has(c.fingerprint)) return false;
-      existing.add(c.fingerprint);
-      return true;
-    });
-    data.contributions.unshift(...added);
+    const inserted = publish ? candidates.filter((c) => !existing.has(c.fingerprint) && !current.publishedFingerprints.includes(c.fingerprint)) : [];
+    const verifiedAdded = inserted.filter((c) => c.status === "verified").length;
+    const now = new Date().toISOString();
+    current.reviewDecisions = batch.reviewDecisions;
+    current.discardedFingerprints = batch.discardedFingerprints;
+    if (publish) {
+      current.publishedFingerprints.push(...inserted.map((c) => c.fingerprint));
+      current.finalizedAt = now;
+      data.contributions.unshift(...inserted);
+      if (verifiedAdded) data.settings.lastVerifiedAt = now;
+    }
+    const removed = current.discardedFingerprints?.length ?? 0;
+    const duplicateCount = duplicates + (publish ? candidates.length - inserted.length : 0);
+    data.audit.unshift({ id: randomUUID(), at: now, actor, action: publish ? "batch.published" : "draft.saved", detail: publish ? `${verifiedAdded} verified public contributions; ${inserted.length - verifiedAdded} private ledger rows; ${duplicateCount} duplicates skipped.` : `${removed} transactions removed from the draft; nothing published.` });
     await this.save(data);
-    return added.map((c) => c.fingerprint);
+    return { ok: true, added: inserted.length, verifiedAdded, duplicates: duplicateCount, removed, updated: 0 };
   }
   async updateContribution(contribution: Contribution) {
     const data = await this.load();
@@ -173,22 +198,29 @@ class SupabaseStore implements FundraiserStore {
       updatedAt: String(row.updated_at ?? new Date().toISOString()),
     };
   }
-  async load(): Promise<StoreData> {
+  async load(publicOnly = false): Promise<StoreData> {
     const client = this.client();
-    const [settingsResult, auditResult, batchResult] = await Promise.all([
+    const [settingsResult, auditResult] = await Promise.all([
       client.from("fundraiser_settings").select("*").eq("id", "default").single(),
-      client.from("fundraiser_audit").select("*").order("at", { ascending: false }).limit(200),
-      client.from("import_batches").select("*").order("imported_at", { ascending: false }).limit(20),
+      publicOnly ? Promise.resolve({ data: [], error: null }) : client.from("fundraiser_audit").select("*").order("at", { ascending: false }).limit(200),
     ]);
     // A failed query is not an empty database. Never render the default goal on error.
     if (settingsResult.error) throw settingsResult.error;
     if (auditResult.error) throw auditResult.error;
-    if (batchResult.error) throw batchResult.error;
+    const batches: Record<string, unknown>[] = [];
+    for (let offset = 0; !publicOnly; offset += 100) {
+      const { data, error } = await client.from("import_batches").select("*")
+        .order("imported_at", { ascending: false }).order("id").range(offset, offset + 99);
+      if (error) throw error;
+      batches.push(...(data ?? []));
+      if (!data || data.length < 100) break;
+    }
     const contributions: Contribution[] = [];
     const pageSize = 500;
     for (let offset = 0; ; offset += pageSize) {
-      const { data: rows, error } = await client.from("contributions").select("*")
-        .order("date_iso", { ascending: false }).order("fingerprint").range(offset, offset + pageSize - 1);
+      const query = client.from("contributions").select("*");
+      const scoped = publicOnly ? query.eq("status", "verified").eq("direction", "credit").eq("is_refund", false) : query;
+      const { data: rows, error } = await scoped.order("date_iso", { ascending: false }).order("fingerprint").range(offset, offset + pageSize - 1);
       if (error) throw error;
       contributions.push(...(rows ?? []).map((row) => rowToContribution(row as Record<string, unknown>)));
       if (!rows || rows.length < pageSize) break;
@@ -201,7 +233,7 @@ class SupabaseStore implements FundraiserStore {
         id: String(r.id), at: String(r.at), actor: String(r.actor), action: String(r.action),
         detail: String(r.detail), fingerprint: (r.fingerprint as string | null) ?? undefined,
       })),
-      batches: (batchResult.data ?? []).map((b) => ({
+      batches: batches.map((b) => ({
         id: String(b.id), filename: String(b.filename), importedAt: String(b.imported_at),
         rows: (b.rows as ImportBatch["rows"]) ?? [], publishedFingerprints: (b.published_fingerprints as string[]) ?? [],
         discardedFingerprints: (b.discarded_fingerprints as string[]) ?? [],
@@ -221,26 +253,32 @@ class SupabaseStore implements FundraiserStore {
     return this.settingsFromRow(data);
   }
   async saveBatch(batch: ImportBatch): Promise<void> {
-    const { error } = await this.client().from("import_batches").upsert({
-      id: batch.id, filename: batch.filename, imported_at: batch.importedAt,
-      rows: batch.rows, published_fingerprints: batch.publishedFingerprints,
-      discarded_fingerprints: batch.discardedFingerprints ?? [],
-      review_decisions: batch.reviewDecisions ?? {},
-      finalized_at: batch.finalizedAt ?? null,
+    const { error } = await this.client().from("import_batches").insert({
+      id: batch.id, filename: batch.filename, imported_at: batch.importedAt, rows: batch.rows,
+      published_fingerprints: batch.publishedFingerprints, discarded_fingerprints: batch.discardedFingerprints ?? [],
+      review_decisions: batch.reviewDecisions ?? {}, finalized_at: batch.finalizedAt ?? null,
     });
     if (error) throw error;
   }
-  async insertContributions(contributions: Contribution[]): Promise<string[]> {
-    if (!contributions.length) return [];
-    const inserted: string[] = [];
-    for (let i = 0; i < contributions.length; i += 250) {
-      const { data, error } = await this.client().from("contributions")
-        .upsert(contributions.slice(i, i + 250).map(contributionToRow), { onConflict: "fingerprint", ignoreDuplicates: true })
-        .select("fingerprint");
-      if (error) throw error;
-      inserted.push(...(data ?? []).map((row) => String(row.fingerprint)));
+  async deleteRecords(request: DeletionRequest, actor: string): Promise<DeletionResult> {
+    const { data, error } = await this.client().rpc("fundraiser_delete_records", {
+      p_kind: request.kind, p_id: request.id,
+      p_remove_linked: request.kind === "statement" && request.removeLinked, p_actor: actor,
+    });
+    if (error) throw error;
+    return data as DeletionResult;
+  }
+  async writeReview(batch: ImportBatch, candidates: Contribution[], actor: string, publish: boolean, duplicates = 0): Promise<ReviewWriteResult> {
+    const { data, error } = await this.client().rpc("fundraiser_write_review", {
+      p_batch_id: batch.id, p_decisions: batch.reviewDecisions ?? {}, p_discarded: batch.discardedFingerprints ?? [],
+      p_candidates: candidates.map(contributionToRow), p_publish: publish, p_actor: actor, p_at: new Date().toISOString(), p_duplicates: duplicates,
+    });
+    if (error) {
+      if (error.code === "PGRST202" || error.code === "42883") throw new ApiError("database_unavailable", { message: "Saving or publishing reviews requires the new 20261223020000_admin_deletion.sql migration. Run it in Supabase SQL Editor." });
+      throw error;
     }
-    return inserted;
+    if (!data?.ok) throw reviewChanged();
+    return data as ReviewWriteResult;
   }
   async updateContribution(contribution: Contribution): Promise<void> {
     const { error } = await this.client().from("contributions").update(contributionToRow(contribution))

@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
+import { deletionError } from "@/server/fundraiser/deletion";
 import { z } from "zod";
 import { parseJson, route } from "@/server/http";
 import { ApiError } from "@/server/errors";
@@ -43,3 +45,18 @@ const patch = async (request: NextRequest, id: string) => {
 
 export const PATCH = (request: NextRequest, { params }: { params: Promise<{ id: string }> }) =>
   route(async (req) => patch(req, (await params).id))(request);
+
+export const DELETE = (request: NextRequest, { params }: { params: Promise<{ id: string }> }) =>
+  route(async () => {
+    const actor = await currentAdmin();
+    if (!actor) throw new ApiError("admin_sign_in_required");
+    const id = (await params).id;
+    if (!id || id.length > 128) throw new ApiError("invalid_request");
+    let result;
+    try { result = await getStore().deleteRecords({ kind: "transaction", id }, actor); }
+    catch (error) { throw deletionError(error); }
+    if (!result.found) throw new ApiError("invalid_request", { message: "That transaction is no longer in your saved records." });
+    revalidatePath("/");
+    revalidatePath("/fundraiser");
+    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+  })(request);

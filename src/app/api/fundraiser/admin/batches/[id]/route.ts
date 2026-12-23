@@ -1,4 +1,7 @@
 import type { NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { deletionError } from "@/server/fundraiser/deletion";
 import { ApiError } from "@/server/errors";
 import { json, parseJson, route } from "@/server/http";
 import { currentAdmin } from "@/server/fundraiser/auth";
@@ -18,7 +21,23 @@ export const PATCH = (request: NextRequest, { params }: { params: Promise<{ id: 
   const result = validateReview(target, parsed.data);
   target.reviewDecisions = result.decisions;
   target.discardedFingerprints = result.discarded;
-  await store.saveBatch(target);
-  await store.audit(actor, "draft.saved", `${result.discarded.length} transactions removed from the draft; nothing published.`);
+  await store.writeReview(target, [], actor, false);
   return json({ batch: target });
 })(request);
+
+const deleteSchema = z.object({ removeLinked: z.boolean() });
+export const DELETE = (request: NextRequest, { params }: { params: Promise<{ id: string }> }) =>
+  route(async (req) => {
+    const actor = await currentAdmin();
+    if (!actor) throw new ApiError("admin_sign_in_required");
+    const parsed = deleteSchema.safeParse(parseJson(await req.text()));
+    const id = (await params).id;
+    if (!parsed.success || !id || id.length > 128) throw new ApiError("invalid_request");
+    let result;
+    try { result = await getStore().deleteRecords({ kind: "statement", id, removeLinked: parsed.data.removeLinked }, actor); }
+    catch (error) { throw deletionError(error); }
+    if (!result.found) throw new ApiError("invalid_request", { message: "That statement is no longer in your imports." });
+    revalidatePath("/");
+    revalidatePath("/fundraiser");
+    return json(result);
+  })(request);

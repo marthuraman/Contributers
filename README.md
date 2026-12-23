@@ -76,6 +76,13 @@ supabase db push
 For existing installations, also run the non-destructive upgrade
 [`20261223010000_review_and_recognition.sql`](supabase/migrations/20261223010000_review_and_recognition.sql).
 It adds saved review/removal controls and contributor-recognition settings without overwriting current goals or transactions.
+
+Also run [20261223020000_admin_deletion.sql](supabase/migrations/20261223020000_admin_deletion.sql).
+It grants the server-only service role atomic statement/transaction deletion and review
+publication functions. It does not delete any data when installed. Deleting a statement
+can retain ledger entries or delete only the ledger entries inserted by that statement.
+Deleting an individual transaction (even a draft-only row via Removed → Delete permanently) removes its stored preview copies and transaction-specific
+audit entries. Freshly re-uploaded statements must be reviewed again.
 After applying it, set the goal from Leader dashboard → Settings and save; the public landing page reads the persisted goal.
 Goals are stored as integer paise (₹30,000 = 3,000,000 paise).
 
@@ -84,7 +91,7 @@ Goals are stored as integer paise (₹30,000 = 3,000,000 paise).
 Navi Excel exports with Date, Transaction details, Account and Amount columns can be
 uploaded directly; multiline date/time and narration cells, title rows and separate
 summary worksheets are supported. The import error distinguishes an unreadable file
-from a failed database read/write. If it reports an incomplete schema, run both
+from a failed database read/write. If it reports an incomplete schema, run all three
 migrations above in order, including the review and recognition upgrade. If database
 access is denied, verify the production server-side environment variables and the
 migration's service-role grants. No statement is published automatically.
@@ -105,7 +112,7 @@ consent. Without those variables the same code uses `data/fundraiser-store.json`
 | `SUPABASE_SERVICE_ROLE_KEY`       |    No    | Server-only service-role key. Never expose to the browser.                    |
 | `NEXT_PUBLIC_SUPABASE_URL`        |    No    | Enables Supabase Auth sign-in for the dashboard.                              |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY`   |    No    | Supabase anon key used by the auth client.                                    |
-| `FUNDRAISER_ADMIN_EMAILS`         |    No    | Comma-separated allowlist of admin emails for Supabase Auth sign-in.          |
+| `FUNDRAISER_ADMIN_EMAILS`         | Email mode | Required comma-separated allowlist for Supabase Auth admin sign-in.          |
 
 Never commit real values. `.env.local` is ignored by Git; `.env.example` contains
 placeholders only.
@@ -164,11 +171,11 @@ tests/unit/                 Fundraiser parsing and ledger tests
    framework and `iad1` region).
 2. Add the environment variables above in **Production**: `FUNDRAISER_ADMIN_PASSWORD`,
    `FUNDRAISER_SESSION_SECRET`, and optionally the Supabase pairs.
-3. Run both Supabase migrations in order for production storage.
+3. Run all three Supabase migrations in order for production storage.
 4. Deploy. After changing env vars, redeploy so functions pick up the new configuration.
 
 ### Review and recognition
 - Remove individual unrelated transactions or all excluded rows from a preview; use the Removed tab to restore them.
 - Save and resume drafts before publishing. Finalized imports retain removed fingerprints privately for audit; those rows are never inserted in the contribution ledger.
-- Settings controls public contributor recognition and three recognition styles. Rankings sum only verified gifts for which public name consent was granted; private gifts never affect a named ranking.
+- Settings controls public contributor recognition and three recognition styles. Overall and daily rankings sum verified gifts; full names are shown only if each verified gift from that identity consents, otherwise masked or anonymous.
 - Supabase is required in a Vercel deployment: failed reads report an error rather than displaying an empty ledger or default goal.

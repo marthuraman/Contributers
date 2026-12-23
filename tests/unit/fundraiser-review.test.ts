@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { parseCsvStatement } from "@/lib/fundraiser/parse";
 import { initialReview, reviewSummary, canVerify } from "@/lib/fundraiser/review";
-import { topPublicContributors } from "@/lib/fundraiser/aggregate";
+import { groupByDay, topPublicContributors } from "@/lib/fundraiser/aggregate";
 import type { Contribution, ImportBatch } from "@/lib/fundraiser/types";
 vi.mock("server-only", () => ({}));
 import { validateReview } from "@/server/fundraiser/review";
@@ -51,16 +51,25 @@ describe("private review drafts", () => {
 
 describe("public contributor recognition", () => {
   const gifts = rows.filter(canVerify).map((r): Contribution => ({ ...r, id: r.fingerprint, status: "verified", consent: true, sourceFile: "", createdAt: "", updatedAt: "" }));
-  it("ranks only verified consented gifts and never returns identity keys", () => {
+  it("ranks verified gifts with masked names and never returns identity keys", () => {
     const all = gifts.map((c, i) => i === 0 ? { ...c, consent: false } : c);
     const leaders = topPublicContributors(all);
-    expect(leaders[0]).toMatchObject({ displayName: "MEENA KUMARI", totalPaise: 150000, rank: 1 });
+    expect(leaders[0]).toMatchObject({ displayName: "A•••• S••••", totalPaise: 200000, rank: 1 });
     expect(leaders.find((c) => c.displayName === "ANITA SHARMA")).toBeUndefined();
     expect(leaders.find((c) => c.displayName === "RAMESH PATEL")).toMatchObject({ count: 2, totalPaise: 26900 });
     expect(leaders.every((c) => !Object.hasOwn(c, "senderKey"))).toBe(true);
   });
-  it("does not associate an unconsented repeat gift with a public name", () => {
+  it("masks mixed-consent repeat gifts", () => {
     const all = gifts.map((c) => c.amountPaise === 7700 ? { ...c, consent: false } : c);
-    expect(topPublicContributors(all).find((c) => c.displayName === "RAMESH PATEL")).toMatchObject({ count: 1, totalPaise: 19200 });
+    expect(topPublicContributors(all).find((c) => c.displayName === "RAMESH PATEL")).toBeUndefined();
+    expect(topPublicContributors(all).find((c) => c.displayName === "R•••• P••••")).toMatchObject({ count: 2, totalPaise: 26900 });
+  });
+  it("shows up to three actual verified donors per day even when no names have consent", () => {
+    const all = gifts.map(c => ({ ...c, consent: false }));
+    const days = groupByDay(all, true);
+    expect(days.every(day => !!day.topContributors?.length && day.topContributors.length <= 3)).toBe(true);
+    expect(days[0]?.topContributors?.[0]).toMatchObject({ displayName: "A•••• S••••", totalPaise: 200000 });
+    expect(groupByDay(all)[0]?.topContributors).toBeUndefined();
+    expect(topPublicContributors(all.map(c => ({ ...c, status: "excluded" })))).toEqual([]);
   });
 });

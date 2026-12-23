@@ -1,6 +1,6 @@
 import { maskName, publicDisplayName } from "./parse";
 import type {
-  Contribution, ContributorSummary, DayGroup, FundraiserSettings, PublicContribution,
+  Contribution, ContributorSummary, DayGroup, FundraiserSettings, PublicContribution, PublicLeader,
 } from "./types";
 
 /** Only verified, incoming, non-refund rows ever count publicly. */
@@ -26,18 +26,21 @@ export function repeatKeysFor(list: Contribution[]): Set<string> {
   return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([k]) => k));
 }
 
-export function groupByDay(all: Contribution[]): DayGroup[] {
+export function groupByDay(all: Contribution[], includeLeaders = false): DayGroup[] {
   const verified = verifiedContributions(all);
   const repeats = repeatKeysFor(verified);
   const byDay = new Map<string, DayGroup>();
+  const dailyRows = new Map<string, Contribution[]>();
   for (const c of [...verified].sort((a, b) => b.dateISO.localeCompare(a.dateISO) || (b.time ?? "").localeCompare(a.time ?? ""))) {
     const group = byDay.get(c.dateISO) ?? { dateISO: c.dateISO, totalPaise: 0, count: 0, contributions: [] };
     group.contributions.push(toPublic(c, repeats));
     group.totalPaise += c.amountPaise;
     group.count += 1;
     byDay.set(c.dateISO, group);
+    if (includeLeaders) { const rows = dailyRows.get(c.dateISO) ?? []; rows.push(c); dailyRows.set(c.dateISO, rows); }
   }
-  return [...byDay.values()].sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+  const maskedKeys = includeLeaders ? privateNameKeys(verified) : new Set<string>();
+  return [...byDay.values()].map((day) => includeLeaders ? { ...day, topContributors: topPublicContributors(dailyRows.get(day.dateISO) ?? [], 3, maskedKeys) } : day).sort((a, b) => b.dateISO.localeCompare(a.dateISO));
 }
 
 export function totals(all: Contribution[]) {
@@ -142,16 +145,24 @@ export function progress(settings: FundraiserSettings, totalPaise: number) {
 
 export { maskName };
 
-/** Rank only gifts whose contributor explicitly agreed to display their name.
- * Never merge a private donation into a named public leaderboard total.
- * No normalized identity key, fingerprint or raw transaction data leaves this helper.
+/** Full names are public only if every verified gift for that identity permits it.
+ * Apply the same conservative rule to daily and all-time recognition; no raw keys leave this helper.
  */
-export function topPublicContributors(all: Contribution[], limit = 3) {
-  const eligible = verifiedContributions(all).filter((c) => c.consent && c.senderKey && c.senderName?.trim());
-  const sorted = contributors(eligible).slice(0, limit);
+function privateNameKeys(all: Contribution[]): Set<string> {
+  return new Set(all.filter((c) => !c.consent || !c.senderName?.trim()).map((c) => c.senderKey ?? `anon:${c.id}`));
+}
+
+export function topPublicContributors(all: Contribution[], limit = 3, maskedKeys?: Set<string>): PublicLeader[] {
+  const eligible = verifiedContributions(all);
+  const masked = maskedKeys ?? privateNameKeys(eligible);
+  const grouped = contributors(eligible);
+  // Any mixed-consent identity must stay masked even when the earliest gift consented.
+  const names = new Map(eligible.filter((c) => c.senderName).map((c) => [c.senderKey ?? `anon:${c.id}`, c.senderName]));
+  const sorted = grouped.sort((a, b) => b.totalPaise - a.totalPaise || b.count - a.count || a.senderKey.localeCompare(b.senderKey)).slice(0, limit);
   let rank = 0;
   return sorted.map((c, i) => {
     if (i === 0 || sorted[i - 1]?.totalPaise !== c.totalPaise) rank = i + 1;
-    return { rank, displayName: c.displayName, totalPaise: c.totalPaise, count: c.count };
+    const displayName = masked.has(c.senderKey) ? maskName(names.get(c.senderKey) ?? null) : c.displayName;
+    return { rank, displayName, totalPaise: c.totalPaise, count: c.count };
   });
 }

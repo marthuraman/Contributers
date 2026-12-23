@@ -1,20 +1,18 @@
 import { Crown, Medal, Trophy, HeartHandshake } from "lucide-react";
 import { formatINR } from "@/lib/fundraiser/money";
-import type { RecognitionTheme } from "@/lib/fundraiser/types";
-import type { topPublicContributors } from "@/lib/fundraiser/aggregate";
+import type { PublicLeader, RecognitionTheme } from "@/lib/fundraiser/types";
 
 export function ContributorRecognition({ leaders, theme }: {
-  leaders: ReturnType<typeof topPublicContributors>;
+  leaders: PublicLeader[];
   theme: RecognitionTheme;
 }) {
-  if (!leaders.length) return null;
   return (
     <section className={`recognition-section recognition-${theme}`} aria-labelledby="recognition-title">
       <div className="ledger-section-heading">
-        <div><h2 id="recognition-title">A special thank you</h2><p>Top contributors by verified gifts with public name consent.</p></div>
+        <div><h2 id="recognition-title">Top contributors</h2><p>All-time ranking by verified contributions.</p></div>
         <span className="recognition-section-icon"><Trophy size={22} aria-hidden /></span>
       </div>
-      <ol className="recognition-grid">
+      {leaders.length === 0 ? <p className="recognition-note">Your first verified contributions will appear here after you publish the statement.</p> : <ol className="recognition-grid">
         {leaders.map((leader, index) => (
           <li key={index} className={`recognition-card ${leader.rank === 1 ? "recognition-first" : ""}`}>
             <div className="recognition-card-top">
@@ -26,8 +24,8 @@ export function ContributorRecognition({ leaders, theme }: {
             <p className="recognition-gifts"><HeartHandshake size={15} aria-hidden /> {leader.count} verified {leader.count === 1 ? "gift" : "gifts"}</p>
           </li>
         ))}
-      </ol>
-      <p className="recognition-note">Every contribution matters, regardless of size. Private gifts are not included in this ranking.</p>
+      </ol>}
+      <p className="recognition-note">Every gift matters. Names are masked unless the contributor has consented.</p>
     </section>
   );
 }

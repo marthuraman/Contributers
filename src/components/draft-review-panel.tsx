@@ -4,7 +4,7 @@ import { Search, Trash2, RotateCcw, Save, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { formatINR } from "@/lib/fundraiser/money";
 import { canVerify, reviewSummary } from "@/lib/fundraiser/review";
-import type { ImportBatch, ReviewDecision } from "@/lib/fundraiser/types";
+import type { ImportBatch, ParsedTransaction, ReviewDecision } from "@/lib/fundraiser/types";
 
 interface Props {
   batch: ImportBatch;
@@ -13,12 +13,13 @@ interface Props {
   busy: boolean;
   onDecision: (fingerprint: string, decision: ReviewDecision) => void;
   onDiscarded: (fingerprints: string[]) => void;
+  onDelete: (row: ParsedTransaction) => void;
   onSave: () => void;
   onPublish: () => void;
   onClose: () => void;
 }
 
-export function DraftReviewPanel({ batch, decisions, discarded, busy, onDecision, onDiscarded, onSave, onPublish, onClose }: Props) {
+export function DraftReviewPanel({ batch, decisions, discarded, busy, onDecision, onDiscarded, onDelete, onSave, onPublish, onClose }: Props) {
   const [query, setQuery] = useState("");
   const [showRemoved, setShowRemoved] = useState(false);
   const removed = new Set(discarded);
@@ -51,7 +52,7 @@ export function DraftReviewPanel({ batch, decisions, discarded, busy, onDecision
       <label className="mt-3 flex items-center gap-2 rounded-lg border border-line bg-field px-3 py-2.5 text-muted">
         <Search size={18} aria-hidden /><span className="sr-only">Find transactions</span><input type="search" placeholder="Search name, amount or date" value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-sm text-ink" />
       </label>
-      <p className="mt-2 text-xs leading-relaxed text-muted">Remove unrelated transactions before publishing. Removed rows can be restored in this draft. Only verified incoming gifts are public; names require consent.</p>
+      <p className="mt-2 text-xs leading-relaxed text-muted">Remove unrelated transactions before publishing. Removed rows can be restored or deleted permanently in the Removed tab. Only verified incoming gifts are public; names require consent.</p>
       <div className="mt-4 grid gap-3">
         {visible.length === 0 && <div className="rounded-xl border border-line bg-field p-5 text-center text-sm text-muted">{showRemoved ? "No removed rows match." : "No remaining rows match."}</div>}
         {visible.map((row) => {
@@ -67,7 +68,10 @@ export function DraftReviewPanel({ batch, decisions, discarded, busy, onDecision
               </div>
               {/* A removed row is not editable until restored. */}
               {showRemoved ? (
-                <button type="button" disabled={busy} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-sm font-semibold text-accent" onClick={() => onDiscarded(discarded.filter((f) => f !== row.fingerprint))}><RotateCcw size={16} aria-hidden /> Restore</button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" disabled={busy} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-sm font-semibold text-accent" onClick={() => onDiscarded(discarded.filter((f) => f !== row.fingerprint))}><RotateCcw size={16} aria-hidden /> Restore</button>
+                  <button type="button" disabled={busy} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-sm font-semibold text-danger" onClick={() => onDelete(row)}><Trash2 size={16} aria-hidden /> Delete permanently</button>
+                </div>
               ) : (
                 <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_auto] sm:items-end">
                   <label className="block text-xs font-semibold text-muted">Sender name
@@ -82,7 +86,7 @@ export function DraftReviewPanel({ batch, decisions, discarded, busy, onDecision
                   <button type="button" disabled={busy} onClick={() => onDiscarded([...discarded, row.fingerprint])} aria-label={`Remove transaction for ${decision.senderName || "unknown sender"} for ${formatINR(row.amountPaise)}`} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-sm font-semibold text-danger"><Trash2 size={16} aria-hidden /> Remove</button>
                   {row.reviewReasons.length > 0 && <p className="text-xs text-danger sm:col-span-3">{row.reviewReasons.join(" ")}</p>}
                   <label className="flex items-center gap-2 text-sm sm:col-span-3">
-                    <input type="checkbox" disabled={busy || decision.action !== "verify" || !decision.senderName?.trim()} checked={decision.consent && decision.action === "verify"} onChange={(e) => onDecision(row.fingerprint, { ...decision, consent: e.target.checked })} /> Contributor agreed to public name &amp; recognition
+                    <input type="checkbox" disabled={busy || decision.action !== "verify" || !decision.senderName?.trim()} checked={decision.consent && decision.action === "verify"} onChange={(e) => onDecision(row.fingerprint, { ...decision, consent: e.target.checked })} /> Contributor agreed to display full name
                   </label>
                 </div>
               )}

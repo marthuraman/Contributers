@@ -19,6 +19,10 @@ export function supabaseAuthConfigured(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim());
 }
 
+function allowedAdminEmails(): string[] {
+  return (process.env.FUNDRAISER_ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
 function sign(payload: string): string {
   return createHmac("sha256", adminSecret()!).update(payload).digest("base64url");
 }
@@ -37,6 +41,7 @@ export async function currentAdmin(): Promise<string | null> {
   try {
     const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { actor?: string; expiresAt?: number };
     if (!claims.actor || !claims.expiresAt || claims.expiresAt <= Date.now()) return null;
+    if (claims.actor !== "admin" && !allowedAdminEmails().includes(claims.actor.toLowerCase())) return null;
     const expected = Buffer.from(sign(payload));
     const actual = Buffer.from(signature);
     return expected.length === actual.length && timingSafeEqual(expected, actual) ? claims.actor : null;
@@ -56,11 +61,11 @@ export function passwordMatches(candidate: string): boolean {
 /** Supabase Auth sign-in, restricted to allowlisted admin emails. */
 export async function supabaseSignIn(email: string, password: string): Promise<string | null> {
   if (!supabaseAuthConfigured()) return null;
-  const allowlist = (process.env.FUNDRAISER_ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (allowlist.length && !allowlist.includes(email.toLowerCase())) return null;
+  const allowlist = allowedAdminEmails();
+  if (!allowlist.includes(email.toLowerCase())) return null;
   const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
   const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error || !data.user?.email) return null;
-  if (allowlist.length && !allowlist.includes(data.user.email.toLowerCase())) return null;
+  if (!allowlist.includes(data.user.email.toLowerCase())) return null;
   return data.user.email;
 }

@@ -93,11 +93,19 @@ export interface PublicContribution {
   isRepeat: boolean;
 }
 
+export interface PublicLeader {
+  rank: number;
+  displayName: string;
+  totalPaise: number;
+  count: number;
+}
+
 export interface DayGroup {
   dateISO: string;
   totalPaise: number;
   count: number;
   contributions: PublicContribution[];
+  topContributors?: PublicLeader[];
 }
 
 export interface ContributorSummary {

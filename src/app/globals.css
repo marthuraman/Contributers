@@ -222,3 +222,23 @@
 .recognition-first .recognition-gifts { color: #f9ecd3; }
 .recognition-note { font-size: .8rem; color: var(--muted); font-weight: 500; margin-top: 15px; }
 @media(max-width:700px) { .recognition-section { padding: 17px; border-radius: 15px; margin-bottom: 22px; } .recognition-card { padding: 15px; } .recognition-person { margin-top: 14px; } }
+
+/* Daily podiums reuse the admin-selected recognition theme. */
+.daily-winners { --award-base: #fff2cf; --award-ink: #754b15; --award-dark: #514018; --award-bright: #ffe29a; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.daily-winners.recognition-emerald { --award-base: #dcefe0; --award-ink: #20533d; --award-dark: #174b38; --award-bright: #b8efd0; }
+.daily-winners.recognition-violet { --award-base: #f1e6ff; --award-ink: #604292; --award-dark: #492e70; --award-bright: #e1c9ff; }
+.daily-winners h4 { display: flex; align-items: center; gap: 7px; font-size: .875rem; font-weight: 750; color: var(--award-ink); margin-bottom: 10px; }
+.daily-winners ol { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.daily-winners li { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--canvas); border: 1px solid var(--line); }
+.daily-winners li.daily-winner-first { background: var(--award-base); color: var(--award-ink); border-color: transparent; }
+.daily-award { display: grid; place-items: center; width: 32px; height: 32px; flex: none; color: var(--award-ink); background: var(--award-base); border-radius: 9px; }
+.daily-winner-first .daily-award { color: var(--award-bright); background: var(--award-dark); }
+.daily-winner-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .85rem; line-height: 1.35; }
+.daily-winner-name small { display: block; font-size: .7rem; opacity: .78; }
+.daily-winner-name strong { display: block; }
+.daily-winner-amount { flex-basis: 100%; font-size: 1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .daily-winners { padding: 12px; }
+  .daily-winners ol { grid-template-columns: 1fr; }
+  .daily-winner-amount { flex-basis: auto; font-size: .9rem; }
+}

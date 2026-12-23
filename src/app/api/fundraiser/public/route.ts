@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export const GET = route(async () => {
   const store = getStore();
-  const data = await store.load();
+  const data = await store.load(true);
   const t = totals(data.contributions);
   const { pct, remainingPaise } = progress(data.settings, t.totalPaise);
   return json({
@@ -18,10 +18,10 @@ export const GET = route(async () => {
       showTopContributors: data.settings.showTopContributors,
       recognitionTheme: data.settings.recognitionTheme,
     },
-    totals: { ...t, remainingPaise, progressPct: Math.round(pct * 10) / 10, todayPaise: todayTotalPaise(data.contributions) },
+    totals: { totalPaise: t.totalPaise, count: t.count, uniqueContributors: t.uniqueContributors, remainingPaise, progressPct: Math.round(pct * 10) / 10, todayPaise: todayTotalPaise(data.contributions) },
     chart: chartSeries(data.contributions),
     topContributors: data.settings.showTopContributors ? topPublicContributors(data.contributions) : [],
-    days: groupByDay(data.contributions),
+    days: groupByDay(data.contributions, data.settings.showTopContributors),
     storage: store.mode,
   });
 });

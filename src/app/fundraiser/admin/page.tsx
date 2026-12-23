@@ -1,11 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, HeartHandshake, LogOut, ShieldCheck, UploadCloud } from "lucide-react";
+import { ArrowUpRight, HeartHandshake, LogOut, ShieldCheck, Trash2, UploadCloud, Search } from "lucide-react";
 import { contributors, possibleMatches, repeatContributors, totals } from "@/lib/fundraiser/aggregate";
 import { formatINR } from "@/lib/fundraiser/money";
 import { ocrImageToText } from "@/lib/fundraiser/ocr";
-import { RECOGNITION_THEMES, type Contribution, type ImportBatch, type FundraiserSettings, type AuditEntry, type ReviewDecision, type RecognitionTheme } from "@/lib/fundraiser/types";
+import { RECOGNITION_THEMES, type Contribution, type ImportBatch, type FundraiserSettings, type AuditEntry, type ReviewDecision, type RecognitionTheme, type ParsedTransaction } from "@/lib/fundraiser/types";
 import { initialReview, canVerify } from "@/lib/fundraiser/review";
 import { DraftReviewPanel } from "@/components/draft-review-panel";
 
@@ -13,6 +13,8 @@ interface AdminData {
   actor: string; mode: string; settings: FundraiserSettings;
   contributions: Contribution[]; batches: ImportBatch[]; audit: AuditEntry[];
 }
+
+type DeleteTarget = { kind: "statement"; batch: ImportBatch } | { kind: "transaction"; contribution: ParsedTransaction };
 
 type Tab = "import" | "ledger" | "contributors" | "audit" | "settings";
 
@@ -30,6 +32,8 @@ export default function AdminPage() {
   const [activeBatch, setActiveBatch] = useState<ImportBatch | null>(null);
   const [decisions, setDecisions] = useState<Record<string, ReviewDecision>>({});
   const [discarded, setDiscarded] = useState<string[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [ledgerQuery, setLedgerQuery] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -153,12 +157,46 @@ export default function AdminPage() {
   }
 
   async function patchContribution(c: Contribution, patch: Record<string, unknown>) {
+    if (busy) return;
     setBusy(c.id);
     const res = await fetch(`/api/fundraiser/admin/contributions/${encodeURIComponent(c.id)}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
     });
     setBusy(null);
     if (res.ok) await load(); else setError("That change couldn’t be saved.");
+  }
+
+  async function confirmDeletion(target: DeleteTarget, removeLinked: boolean) {
+    if (busy) return;
+    setBusy("delete"); setError(null); setNotice(null);
+    const isStatement = target.kind === "statement";
+    const id = isStatement ? target.batch.id : target.contribution.fingerprint;
+    try {
+      const res = await fetch(`/api/fundraiser/admin/${isStatement ? "batches" : "contributions"}/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        ...(isStatement ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ removeLinked }) } : {}),
+      });
+      if (!res.ok) throw new Error(await responseMessage(res, "Deletion failed. Check Supabase and apply the new SQL migration."));
+      const result = await res.json() as { transactionsDeleted: number; verifiedDeleted: number };
+      setDeleteTarget(null);
+      const fresh = await load();
+      // Do not leave a stale preview open after removing its underlying records.
+      if (activeBatch) {
+        const updated = fresh?.batches.find((b) => b.id === activeBatch.id);
+        if (!updated) { setActiveBatch(null); setDecisions({}); setDiscarded([]); }
+        else {
+          const remaining = new Set(updated.rows.map((row) => row.fingerprint));
+          setActiveBatch(updated);
+          setDecisions((previous) => Object.fromEntries(Object.entries(previous).filter(([f]) => remaining.has(f))));
+          setDiscarded((previous) => previous.filter((f) => remaining.has(f)));
+        }
+      }
+      setNotice(`${isStatement ? "Statement deleted." : "Transaction deleted from saved records."} ${result.transactionsDeleted} ledger rows removed; ${result.verifiedDeleted} verified gifts removed from public totals.`);
+    } catch (e) {
+      // Keep the confirmation open only until the request completes; show actionable errors in the dashboard.
+      setDeleteTarget(null);
+      setError(e instanceof Error ? e.message : "Could not delete the record.");
+    } finally { setBusy(null); }
   }
 
   if (checkingSession) {
@@ -200,7 +238,7 @@ export default function AdminPage() {
         <Link href="/" className="ledger-brand"><span className="brand-icon"><HeartHandshake size={22} aria-hidden /></span><span>Contributers<span className="brand-dot">.</span></span></Link>
         <div className="flex items-center gap-3 sm:gap-5">
           <Link className="ledger-nav-link" href="/">Public ledger <ArrowUpRight size={15} aria-hidden /></Link>
-          <button aria-label={`Sign out (${actor})`} title="Sign out" className="grid size-10 place-items-center rounded-lg border border-line bg-field text-muted hover:text-ink" onClick={async () => { await fetch("/api/fundraiser/admin/login", { method: "DELETE" }); setActor(null); setData(null); }}><LogOut size={17} aria-hidden /></button>
+          <button aria-label={`Sign out (${actor})`} title="Sign out" className="grid size-10 place-items-center rounded-lg border border-line bg-field text-muted hover:text-ink" onClick={async () => { await fetch("/api/fundraiser/admin/login", { method: "DELETE" }); setActor(null); setData(null); setDeleteTarget(null); setActiveBatch(null); setDecisions({}); setDiscarded([]); }}><LogOut size={17} aria-hidden /></button>
         </div>
       </header>
       <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
@@ -233,6 +271,9 @@ export default function AdminPage() {
       {error && <p role="alert" className="mt-4 rounded-lg bg-peach px-4 py-3 text-sm text-danger">{error}</p>}
       {notice && <p role="status" className="mt-4 rounded-lg bg-accent-soft px-4 py-3 text-sm text-accent">{notice}</p>}
 
+      {deleteTarget && <DeleteConfirmation key={deleteTarget.kind === "statement" ? deleteTarget.batch.id : deleteTarget.contribution.fingerprint}
+        target={deleteTarget} busy={busy === "delete"} onClose={() => setDeleteTarget(null)} onConfirm={(removeLinked) => void confirmDeletion(deleteTarget, removeLinked)} />}
+
       {tab === "import" && (
         <section className="mt-8">
           {!activeBatch && <>
@@ -244,7 +285,7 @@ export default function AdminPage() {
             <span className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent"><UploadCloud size={26} aria-hidden /></span>
             <p className="text-xl font-bold">Import bank statement</p>
             <p className="mt-2 text-sm text-muted">CSV, Excel, PDF or scanned photo</p>
-            <button type="button" disabled={busy === "upload" || busy === "ocr"} onClick={() => fileInput.current?.click()} className="mt-5 rounded-lg bg-ink px-5 py-3 font-semibold text-canvas disabled:opacity-50">Choose a file</button>
+            <button type="button" disabled={!!busy} onClick={() => fileInput.current?.click()} className="mt-5 rounded-lg bg-ink px-5 py-3 font-semibold text-canvas disabled:opacity-50">Choose a file</button>
             <p className="mt-2 text-xs text-muted">Or drag and drop here</p>
             <input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.pdf,.png,.jpg,.jpeg,.webp" className="hidden"
               onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (/\.(png|jpe?g|webp)$/i.test(f.name)) void ocrUpload(f); else void upload(f); }} />
@@ -255,18 +296,24 @@ export default function AdminPage() {
           </>}
 
           {activeBatch && (
+            <>
+              <div className="mb-3 flex justify-end"><button type="button" disabled={!!busy} onClick={() => setDeleteTarget({ kind: "statement", batch: activeBatch })} className="flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-sm font-semibold text-danger disabled:opacity-50"><Trash2 size={16} aria-hidden /> Delete statement</button></div>
             <DraftReviewPanel key={activeBatch.id} batch={activeBatch} decisions={decisions} discarded={discarded} busy={!!busy}
               onDecision={(fingerprint, decision) => setDecisions((previous) => ({ ...previous, [fingerprint]: decision }))}
-              onDiscarded={setDiscarded} onSave={() => void saveDraft()} onPublish={() => void publish()} onClose={() => void saveDraft(true)} />
+              onDiscarded={setDiscarded} onDelete={(row) => setDeleteTarget({ kind: "transaction", contribution: row })} onSave={() => void saveDraft()} onPublish={() => void publish()} onClose={() => void saveDraft(true)} />
+            </>
           )}
 
           {data && data.batches.length > 0 && !activeBatch && (
             <div className="mt-8">
-              <h2 className="text-lg font-bold">Recent imports</h2>
+              <h2 className="text-lg font-bold">Imported statements</h2>
               <ul className="mt-3 grid gap-2">
                 {data.batches.map((b) => <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-field p-4 text-sm">
                   <div className="min-w-0"><p className="break-words font-semibold">{b.filename}</p><p className="mt-1 text-muted">{b.rows.length} rows · {b.discardedFingerprints?.length ?? 0} removed · {new Date(b.importedAt).toLocaleDateString("en-IN")}</p></div>
+                  <div className="flex flex-wrap items-center gap-2">
                   {b.finalizedAt ? <span className="rounded-md bg-accent-soft px-3 py-1.5 font-medium text-accent">Finalized</span> : <button type="button" disabled={!!busy} onClick={() => openReview(b, data.contributions)} className="rounded-lg border border-line px-3 py-2 font-semibold text-accent">Resume review</button>}
+                  <button type="button" disabled={!!busy} onClick={() => setDeleteTarget({ kind: "statement", batch: b })} className="flex min-h-10 items-center gap-1.5 rounded-lg border border-line px-3 py-2 font-semibold text-danger disabled:opacity-50" aria-label={`Delete statement ${b.filename}`}><Trash2 size={16} aria-hidden /> Delete</button>
+                  </div>
                 </li>)}
               </ul>
             </div>
@@ -281,24 +328,29 @@ export default function AdminPage() {
             <a className="rounded-lg border border-line px-4 py-2 text-sm font-medium" href="/api/fundraiser/admin/export?format=pdf">Export PDF</a>
             <a className="rounded-lg border border-line px-4 py-2 text-sm font-medium" href="/api/fundraiser/admin/export?format=csv&scope=all">All rows (CSV)</a>
           </div>
-          <div className="mt-5 divide-y divide-line/60 rounded-xl border border-line bg-field px-4">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-field px-3 py-2.5 text-sm"><Search size={17} aria-hidden /><input aria-label="Search ledger transactions" value={ledgerQuery} onChange={(e) => setLedgerQuery(e.target.value)} placeholder="Search name, date or amount" className="min-w-0 flex-1 bg-transparent outline-none" /></label>
+            <button type="button" onClick={() => setTab("import")} className="rounded-lg border border-line px-3 py-2.5 text-sm font-semibold">Manage statements</button>
+          </div>
+          <div className="mt-3 divide-y divide-line/60 rounded-xl border border-line bg-field px-4">
             {data.contributions.length === 0 && <p className="py-6 text-muted">No contributions yet. Import a statement on the Import tab.</p>}
-            {data.contributions.map((c) => (
+            {data.contributions.filter((c) => `${c.senderName ?? "Anonymous"} ${c.dateISO} ${c.amountPaise / 100} ${formatINR(c.amountPaise)} ${c.status} ${c.method} ${c.sourceFile}`.toLowerCase().includes(ledgerQuery.trim().toLowerCase())).map((c) => (
               <div key={c.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
                 <span className="w-24 tabular-nums">{c.dateISO}</span>
-                <span className="min-w-44 flex-1">{c.senderName ?? "Anonymous (no name in narration)"}
+                <span className="min-w-0 flex-1 break-words sm:min-w-44">{c.senderName ?? "Anonymous (no name in narration)"}
                   {c.reviewReasons.length > 0 && <span className="block text-xs text-danger">{c.reviewReasons.join(" ")}</span>}
                 </span>
                 <span className="tabular-nums">{formatINR(c.amountPaise)}</span>
-                <select aria-label="Status" value={c.status} disabled={busy === c.id}
+                <select aria-label="Status" value={c.status} disabled={!!busy}
                   onChange={(e) => void patchContribution(c, { status: e.target.value })}
                   className="rounded-md border border-line bg-field px-2 py-1">
                   {(canVerify(c) || c.status === "verified") && <option value="verified">Verified</option>}<option value="pending">Pending</option><option value="excluded">Excluded</option><option value="refund">Refund</option>
                 </select>
-                <label className="flex items-center gap-1.5"><input type="checkbox" checked={c.consent} onChange={(e) => void patchContribution(c, { consent: e.target.checked })} /> Public name</label>
-                <input aria-label="Corrected sender name" defaultValue={c.senderName ?? ""} placeholder="Correct name…"
+                <label className="flex items-center gap-1.5"><input type="checkbox" disabled={!!busy} checked={c.consent} onChange={(e) => void patchContribution(c, { consent: e.target.checked })} /> Public name</label>
+                <input aria-label="Corrected sender name" disabled={!!busy} defaultValue={c.senderName ?? ""} placeholder="Correct name…"
                   onBlur={(e) => { const v = e.target.value.trim(); if (v !== (c.senderName ?? "")) void patchContribution(c, { senderName: v || null, consent: false }); }}
                   className="w-40 rounded-md border border-line bg-field px-2 py-1" />
+                <button type="button" disabled={!!busy} onClick={() => setDeleteTarget({ kind: "transaction", contribution: c })} className="flex min-h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-danger font-semibold disabled:opacity-50" aria-label={`Delete transaction ${c.senderName ?? "anonymous"} ${formatINR(c.amountPaise)}`}><Trash2 size={16} aria-hidden /> Delete</button>
               </div>
             ))}
           </div>
@@ -353,6 +405,35 @@ export default function AdminPage() {
   );
 }
 
+function DeleteConfirmation({ target, busy, onClose, onConfirm }: { target: DeleteTarget; busy: boolean; onClose: () => void; onConfirm: (removeLinked: boolean) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [removeLinked, setRemoveLinked] = useState(true);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const statement = target.kind === "statement";
+  return (
+    <dialog ref={dialog} aria-labelledby="delete-title" onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }} className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-line bg-field p-5 text-ink shadow-xl backdrop:bg-black/50">
+      <div className="flex items-start gap-3">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-peach text-danger"><Trash2 size={21} aria-hidden /></span>
+        <div className="min-w-0"><h2 id="delete-title" className="text-xl font-bold">Delete {statement ? "statement" : "transaction"}?</h2>
+          <p className="mt-1 break-words text-sm text-muted">{statement ? target.batch.filename : `${target.contribution.senderName ?? "Anonymous"} · ${formatINR(target.contribution.amountPaise)} · ${target.contribution.dateISO}`}</p>
+        </div>
+      </div>
+      {statement ? (
+        <fieldset className="mt-5 space-y-3 text-sm">
+          <legend className="mb-2 font-semibold">Choose what to remove</legend>
+          <label className="flex items-start gap-3 rounded-lg border border-line p-3"><input type="radio" name="delete-scope" checked={removeLinked} onChange={() => setRemoveLinked(true)} disabled={busy} /><span><strong>Statement and linked transactions</strong><span className="mt-1 block text-muted">Remove the ledger rows created by this import ({target.batch.publishedFingerprints.length} recorded). Other imports stay intact.</span></span></label>
+          <label className="flex items-start gap-3 rounded-lg border border-line p-3"><input type="radio" name="delete-scope" checked={!removeLinked} onChange={() => setRemoveLinked(false)} disabled={busy} /><span><strong>Statement only</strong><span className="mt-1 block text-muted">Delete the saved preview and keep existing ledger transactions.</span></span></label>
+        </fieldset>
+      ) : <p className="mt-4 text-sm">This removes the transaction from the ledger, all saved import previews and public rankings if verified.</p>}
+      <p className="mt-4 rounded-lg bg-peach p-3 text-sm text-danger">This cannot be undone. Uploading the original statement again can bring deleted rows back for review. Your bank account is not changed.</p>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <button type="button" autoFocus disabled={busy} onClick={onClose} className="min-h-11 rounded-lg border border-line px-4 font-semibold">Cancel</button>
+        <button type="button" disabled={busy} onClick={() => onConfirm(removeLinked)} className="min-h-11 rounded-lg bg-danger px-4 font-semibold text-canvas disabled:opacity-60">{busy ? "Deleting…" : statement ? "Delete statement" : "Delete transaction"}</button>
+      </div>
+    </dialog>
+  );
+}
+
 async function responseMessage(response: Response, fallback: string) {
   try {
     const payload = await response.json() as { error?: { message?: string } };
@@ -396,14 +477,14 @@ function SettingsForm({ settings, mode, onSaved }: { settings: FundraiserSetting
       <label className="block text-sm font-medium">Fundraising goal (₹)<input value={goal} onChange={(e) => { setGoal(e.target.value); setSavedGoal(null); }} type="number" min="1" max="100000000" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2.5 text-lg font-bold tabular-nums" required /></label>
       <fieldset className="space-y-3 border-t border-line pt-5">
         <legend className="font-bold">Contributor recognition</legend>
-        <label className="flex items-center gap-3 text-sm font-medium"><input type="checkbox" checked={showRecognition} onChange={(e) => { setShowRecognition(e.target.checked); setSavedGoal(null); }} /> Show top contributors on the public page</label>
+        <label className="flex items-center gap-3 text-sm font-medium"><input type="checkbox" checked={showRecognition} onChange={(e) => { setShowRecognition(e.target.checked); setSavedGoal(null); }} /> Show overall and daily top contributors</label>
         {showRecognition && <div className="grid grid-cols-3 gap-2">
           {RECOGNITION_THEMES.map((item) => <label key={item} className={`recognition-${item} cursor-pointer rounded-lg border p-2 text-center text-xs font-semibold ${theme === item ? "border-accent" : "border-line"}`}>
             <span className={`mb-2 block h-10 rounded-md ${item === "gold" ? "bg-[#514018]" : item === "emerald" ? "bg-[#174b38]" : "bg-[#492e70]"}`} />
             <span className="flex flex-wrap items-center justify-center gap-1"><input type="radio" name="recognition" value={item} checked={theme === item} onChange={() => { setTheme(item); setSavedGoal(null); }} /> {themeNames[item]}</span>
           </label>)}
         </div>}
-        <p className="text-xs text-muted">Only verified gifts with public name consent can appear in recognition. It does not grant admin access.</p>
+        <p className="text-xs text-muted">Both overall and daily rankings include verified donations. Names remain masked unless consented.</p>
       </fieldset>
       <button disabled={saving} className="w-full rounded-lg bg-ink px-5 py-3 font-semibold text-canvas disabled:opacity-50 sm:w-auto">{saving ? "Saving…" : "Save settings"}</button>
       {error && <p role="alert" className="rounded-lg bg-peach p-3 text-sm text-danger">{error}</p>}
