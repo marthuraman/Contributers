@@ -4,6 +4,7 @@ import { ApiError } from "@/server/errors";
 import { route } from "@/server/http";
 import { currentAdmin } from "@/server/fundraiser/auth";
 import { extractTransactions } from "@/server/fundraiser/extract";
+import { parseLooseText } from "@/lib/fundraiser/parse";
 import { getStore } from "@/server/fundraiser/store";
 
 export const maxDuration = 60;
@@ -14,30 +15,43 @@ export const POST = route(async (request: NextRequest) => {
 
   const form = await request.formData();
   const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0 || file.size > 10 * 1024 * 1024) {
-    throw new ApiError("invalid_request", { message: "Choose a CSV, Excel or PDF statement under 10 MB." });
-  }
+  const ocrText = form.get("ocrText");
+  let filename: string;
   let rows;
   try {
-    ({ rows } = await extractTransactions(file));
+    if (typeof ocrText === "string") {
+      if (!ocrText.trim() || ocrText.length > 1_000_000) throw new ApiError("invalid_request");
+      filename = String(form.get("filename") ?? "scanned-statement");
+      rows = parseLooseText(ocrText);
+    } else {
+      if (!(file instanceof File) || file.size === 0 || file.size > 10 * 1024 * 1024) {
+        throw new ApiError("invalid_request", { message: "Choose a CSV, Excel or PDF statement under 10 MB." });
+      }
+      filename = file.name;
+      ({ rows } = await extractTransactions(file));
+    }
   } catch (error) {
-    throw new ApiError("upload_unreadable", { detail: error instanceof Error ? error.message : undefined });
+    if (error instanceof ApiError) throw error;
+    throw new ApiError("upload_unreadable");
   }
+  rows = [...new Map(rows.map((row) => [row.fingerprint, row])).values()];
   if (!rows.length) throw new ApiError("upload_unreadable");
+  if (rows.length > 10_000) throw new ApiError("invalid_request", { message: "Import up to 10,000 transactions per file. Split longer statements into smaller date ranges." });
 
   const store = getStore();
   const data = await store.load();
   const existing = new Set(data.contributions.map((c) => c.fingerprint));
   const batch = {
     id: randomUUID(),
-    filename: file.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80),
+    filename: filename.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80),
     importedAt: new Date().toISOString(),
     rows,
     publishedFingerprints: [],
+    discardedFingerprints: [],
+    reviewDecisions: {},
+    finalizedAt: null,
   };
-  data.batches.unshift(batch);
-  data.batches = data.batches.slice(0, 20);
-  await store.save(data);
+  await store.saveBatch(batch);
   await store.audit(actor, "statement.uploaded", `${batch.rows.length} transactions parsed from ${batch.filename} (preview only — nothing published yet)`);
 
   return NextResponse.json({

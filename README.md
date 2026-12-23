@@ -73,7 +73,13 @@ supabase db push
 # or paste supabase/migrations/20261223000000_fundraiser.sql
 ```
 
-The migration creates `fundraiser_settings`, `contributions`, `import_batches` and
+For existing installations, also run the non-destructive upgrade
+[`20261223010000_review_and_recognition.sql`](supabase/migrations/20261223010000_review_and_recognition.sql).
+It adds saved review/removal controls and contributor-recognition settings without overwriting current goals or transactions.
+After applying it, set the goal from Leader dashboard → Settings and save; the public landing page reads the persisted goal.
+Goals are stored as integer paise (₹30,000 = 3,000,000 paise).
+
+The original migration creates `fundraiser_settings`, `contributions`, `import_batches` and
 `fundraiser_audit` with row-level security enabled and **no anon policies**: the server
 (service-role key) is the only reader/writer, and the public API masks names without
 consent. Without those variables the same code uses `data/fundraiser-store.json`
@@ -150,3 +156,9 @@ tests/unit/                 Fundraiser parsing and ledger tests
    `FUNDRAISER_SESSION_SECRET`, and optionally the Supabase pairs.
 3. Run the Supabase migration if you use Supabase storage.
 4. Deploy. After changing env vars, redeploy so functions pick up the new configuration.
+
+### Review and recognition
+- Remove individual unrelated transactions or all excluded rows from a preview; use the Removed tab to restore them.
+- Save and resume drafts before publishing. Finalized imports retain removed fingerprints privately for audit; those rows are never inserted in the contribution ledger.
+- Settings controls public contributor recognition and three recognition styles. Rankings sum only verified gifts for which public name consent was granted; private gifts never affect a named ranking.
+- Supabase is required in a Vercel deployment: failed reads report an error rather than displaying an empty ledger or default goal.

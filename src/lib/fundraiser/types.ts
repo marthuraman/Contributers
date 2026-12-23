@@ -34,18 +34,33 @@ export interface Contribution extends ParsedTransaction {
   updatedAt: string;
 }
 
+export const RECOGNITION_THEMES = ["gold", "emerald", "violet"] as const;
+export type RecognitionTheme = typeof RECOGNITION_THEMES[number];
+
+export interface ReviewDecision {
+  action: "verify" | "pending" | "exclude" | "refund";
+  consent: boolean;
+  senderName: string | null;
+}
+
 export interface ImportBatch {
   id: string;
   filename: string;
   importedAt: string;
   rows: ParsedTransaction[];
   publishedFingerprints: string[];
+  /** Removed from the publication draft, not deleted from the private audit record. */
+  discardedFingerprints?: string[];
+  reviewDecisions?: Record<string, ReviewDecision>;
+  finalizedAt?: string | null;
 }
 
 export interface FundraiserSettings {
   title: string;
   subtitle: string;
   goalPaise: number;
+  showTopContributors: boolean;
+  recognitionTheme: RecognitionTheme;
   lastVerifiedAt: string | null;
   updatedAt: string;
 }
@@ -99,6 +114,8 @@ export const DEFAULT_SETTINGS: FundraiserSettings = {
   title: "Every rupee, accounted for.",
   subtitle: "Transparent, day-by-day ledger of contributions — verified against imported bank statements.",
   goalPaise: 2_500_000, // ₹25,000
+  showTopContributors: true,
+  recognitionTheme: "gold",
   lastVerifiedAt: null,
   updatedAt: new Date(0).toISOString(),
 };

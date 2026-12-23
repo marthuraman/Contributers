@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, CalendarDays, HeartHandshake, ShieldCheck, UsersRound, Wallet } from "lucide-react";
+import { ContributorRecognition } from "@/components/contributor-recognition";
 import { ContributionHistory } from "@/components/contribution-history";
-import { chartSeries, groupByDay, progress, todayTotalPaise, totals } from "@/lib/fundraiser/aggregate";
+import { chartSeries, groupByDay, progress, todayTotalPaise, totals, topPublicContributors } from "@/lib/fundraiser/aggregate";
 import { formatINR } from "@/lib/fundraiser/money";
 import { getStore } from "@/server/fundraiser/store";
 
@@ -61,6 +62,8 @@ export default async function LedgerPage() {
         <div className="ledger-metric metric-yellow"><div className="metric-icon"><Wallet size={20} aria-hidden /></div><div><dt>Raised today</dt><dd>{formatINR(today)}</dd></div></div>
       </dl>
 
+      {data.settings.showTopContributors && <ContributorRecognition leaders={topPublicContributors(data.contributions)} theme={data.settings.recognitionTheme} />}
+
       <section className="daily-section" aria-labelledby="daily-title">
         <div className="ledger-section-heading">
           <div>
@@ -96,7 +99,7 @@ export default async function LedgerPage() {
         <span className="footer-shield"><ShieldCheck size={22} aria-hidden /></span>
         <div>
           <p className="footer-title">Transparency &amp; privacy</p>
-          <p>Contributions are checked against imported bank transactions. Names are displayed only with consent; otherwise they are masked or anonymous. Bank statements, account numbers, UPI IDs and transaction references are never published.</p>
+          <p>Only selected, verified fundraiser contributions are listed; unrelated bank transactions stay private. Names are displayed only with consent; otherwise they are masked or anonymous. Bank statements, account numbers, UPI IDs and transaction references are never published.</p>
           {data.settings.lastVerifiedAt && <p className="verified-date">Last verified: {new Date(data.settings.lastVerifiedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })} IST</p>}
         </div>
       </footer>

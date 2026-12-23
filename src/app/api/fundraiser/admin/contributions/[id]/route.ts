@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { parseJson, route } from "@/server/http";
 import { ApiError } from "@/server/errors";
+import { canVerify } from "@/lib/fundraiser/review";
 import { normalizeSenderKey } from "@/lib/fundraiser/parse";
 import { currentAdmin } from "@/server/fundraiser/auth";
 import { getStore } from "@/server/fundraiser/store";
@@ -22,6 +23,10 @@ const patch = async (request: NextRequest, id: string) => {
   const contribution = data.contributions.find((c) => c.id === id);
   if (!contribution) throw new ApiError("invalid_request", { message: "That contribution is not in the ledger." });
   const before = `${contribution.status} · ${contribution.senderName ?? "Anonymous"} · consent=${contribution.consent}`;
+  if (parsed.data.status === "verified" && !canVerify(contribution)) {
+    throw new ApiError("invalid_request", { message: "Only incoming, non-refund transactions can be verified." });
+  }
+  const wasVerified = contribution.status === "verified";
   if (parsed.data.status) contribution.status = parsed.data.status;
   if (parsed.data.consent !== undefined) contribution.consent = parsed.data.consent;
   if (parsed.data.senderName !== undefined) {
@@ -30,8 +35,8 @@ const patch = async (request: NextRequest, id: string) => {
     contribution.reviewReasons = contribution.reviewReasons.filter((r) => !r.includes("No sender name"));
   }
   contribution.updatedAt = new Date().toISOString();
-  if (contribution.status === "verified") data.settings.lastVerifiedAt = new Date().toISOString();
-  await store.save(data);
+  await store.updateContribution(contribution);
+  if (wasVerified || contribution.status === "verified") await store.markVerified(contribution.updatedAt);
   await store.audit(actor, "contribution.updated", `${before} → ${contribution.status} · ${contribution.senderName ?? "Anonymous"} · consent=${contribution.consent}`, id);
   return NextResponse.json({ ok: true, contribution });
 };

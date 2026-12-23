@@ -198,3 +198,27 @@
   .donor-amount { font-size: .93rem; }
   .ledger-footer { margin-top: 28px; }
 }
+
+/* Opt-in contributor recognition. A single feature accent, not a different site theme. */
+.recognition-section { --award: #9d671a; --award-base: #fff2cf; --award-ink: #754b15; --award-dark: #514018; --award-bright: #ffe29a; margin-bottom: 25px; background: var(--field); border: 1px solid var(--line); border-radius: 20px; padding: 24px 26px; }
+.recognition-emerald { --award: #39845c; --award-base: #dcefe0; --award-ink: #20533d; --award-dark: #174b38; --award-bright: #b8efd0; }
+.recognition-violet { --award: #8062b0; --award-base: #f1e6ff; --award-ink: #604292; --award-dark: #492e70; --award-bright: #e1c9ff; }
+.recognition-section-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--award-base); color: var(--award-ink); flex-shrink: 0; }
+.recognition-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); gap: 12px; margin-top: 19px; }
+.recognition-card { display: grid; align-content: start; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: var(--canvas); padding: 19px; color: var(--ink); min-width: 0; isolation: isolate; }
+.recognition-first { border-color: var(--award); background: var(--award-dark); color: #fffdf5; }
+.recognition-first::after { content: ""; position: absolute; right: -70px; top: -90px; width: 220px; height: 220px; border: 1px solid #ffffff24; border-radius: 50%; box-shadow: 0 0 0 18px #ffffff0c,0 0 0 37px #ffffff0a; pointer-events: none; z-index: -1; }
+.recognition-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.recognition-medal { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 13px; background: var(--award-base); color: var(--award-ink); flex-shrink: 0; }
+.recognition-first .recognition-medal { background: var(--award-bright); color: var(--award-dark); animation: crown-enter .5s ease-out both; }
+@keyframes crown-enter { from { transform: scale(.88); } to { transform: scale(1); } }
+.recognition-rank { font-size: .75rem; font-weight: 700; text-align: right; color: var(--muted); }
+.recognition-first .recognition-rank { color: var(--award-bright); }
+.recognition-person { display: flex; gap: 9px; align-items: center; margin-top: 19px; min-width: 0; }
+.recognition-avatar { display: grid; place-items: center; width: 32px; height: 32px; background: var(--award-base); color: var(--award-ink); border-radius: 50%; flex: none; font-weight: 800; }
+.recognition-person h3 { font-size: 1rem; font-weight: 730; overflow-wrap: anywhere; line-height: 1.25; min-width: 0; }
+.recognition-amount { font-size: clamp(1.5rem,3.5vw,2.15rem); font-weight: 800; letter-spacing: -.045em; margin-top: 11px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.recognition-gifts { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: .82rem; color: var(--muted); }
+.recognition-first .recognition-gifts { color: #f9ecd3; }
+.recognition-note { font-size: .8rem; color: var(--muted); font-weight: 500; margin-top: 15px; }
+@media(max-width:700px) { .recognition-section { padding: 17px; border-radius: 15px; margin-bottom: 22px; } .recognition-card { padding: 15px; } .recognition-person { margin-top: 14px; } }

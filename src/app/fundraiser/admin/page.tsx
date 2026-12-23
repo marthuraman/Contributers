@@ -4,8 +4,10 @@ import Link from "next/link";
 import { ArrowUpRight, HeartHandshake, LogOut, ShieldCheck, UploadCloud } from "lucide-react";
 import { contributors, possibleMatches, repeatContributors, totals } from "@/lib/fundraiser/aggregate";
 import { formatINR } from "@/lib/fundraiser/money";
-import { ocrImageToTransactions } from "@/lib/fundraiser/ocr";
-import type { Contribution, ImportBatch, FundraiserSettings, AuditEntry, ParsedTransaction } from "@/lib/fundraiser/types";
+import { ocrImageToText } from "@/lib/fundraiser/ocr";
+import { RECOGNITION_THEMES, type Contribution, type ImportBatch, type FundraiserSettings, type AuditEntry, type ReviewDecision, type RecognitionTheme } from "@/lib/fundraiser/types";
+import { initialReview, canVerify } from "@/lib/fundraiser/review";
+import { DraftReviewPanel } from "@/components/draft-review-panel";
 
 interface AdminData {
   actor: string; mode: string; settings: FundraiserSettings;
@@ -21,11 +23,13 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("import");
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [activeBatch, setActiveBatch] = useState<ImportBatch | null>(null);
-  const [decisions, setDecisions] = useState<Record<string, { action: "verify" | "pending" | "exclude" | "refund"; consent: boolean; senderName: string | null }>>({});
+  const [decisions, setDecisions] = useState<Record<string, ReviewDecision>>({});
+  const [discarded, setDiscarded] = useState<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -36,8 +40,8 @@ export default function AdminPage() {
         setData(next); setActor(next.actor);
         return next;
       }
-      setActor(null); setData(null);
-      if (res.status !== 401) setError("The dashboard couldn’t be loaded. Try signing in again.");
+      if (res.status === 401) { setActor(null); setData(null); }
+      else setError("Dashboard data could not be loaded. Check Supabase credentials and apply the latest SQL migration.");
       return null;
     } catch {
       setError("Couldn’t connect to the dashboard. Check your connection and try again.");
@@ -60,33 +64,46 @@ export default function AdminPage() {
     if (res.ok) { setPassword(""); await load(); } else setError("Those credentials don’t match. Check them and try again.");
   }
 
-  async function upload(file: File) {
-    setBusy("upload"); setError(null);
-    const form = new FormData(); form.set("file", file);
-    const res = await fetch("/api/fundraiser/admin/upload", { method: "POST", body: form });
-    setBusy(null);
-    if (!res.ok) { setError("We couldn’t read that file. Use a CSV, Excel or text-layer PDF statement."); return; }
-    const next = await res.json() as { batch: ImportBatch; alreadyKnown: number; candidates: number };
-    setActiveBatch(next.batch);
-    setDecisions(Object.fromEntries(next.batch.rows.map((r) => [
-      r.fingerprint,
-      { action: (r.suggestion === "contribution" ? "verify" : r.suggestion === "refund" ? "refund" : "exclude") as "verify" | "pending" | "exclude" | "refund", consent: false, senderName: r.senderName },
-    ])));
+  function openReview(batch: ImportBatch, known: Contribution[]) {
+    const nextDecisions = initialReview(batch, new Set(known.map((c) => c.fingerprint)));
+    setActiveBatch(batch);
+    setDecisions(nextDecisions);
+    setDiscarded((batch.discardedFingerprints ?? []).filter((f) => Object.hasOwn(nextDecisions, f)));
     setTab("import");
-    await load();
+  }
+
+  async function submitUpload(form: FormData) {
+    const res = await fetch("/api/fundraiser/admin/upload", { method: "POST", body: form });
+    if (!res.ok) throw new Error(await responseMessage(res, "Couldn’t import this statement. Check the file and database setup."));
+    const next = await res.json() as { batch: ImportBatch };
+    const fresh = await load();
+    openReview(next.batch, fresh?.contributions ?? data?.contributions ?? []);
+  }
+
+  async function upload(file: File) {
+    if (busy || activeBatch) return;
+    setBusy("upload"); setError(null); setNotice(null);
+    try {
+      const form = new FormData(); form.set("file", file);
+      await submitUpload(form);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn’t upload this statement.");
+    } finally { setBusy(null); if (fileInput.current) fileInput.current.value = ""; }
   }
 
   async function ocrUpload(file: File) {
-    setBusy("ocr"); setError(null);
+    if (busy || activeBatch) return;
+    setBusy("ocr"); setError(null); setNotice(null);
     try {
-      const rows = await ocrImageToTransactions(file);
-      if (!rows.length) { setError("OCR found no transactions in that image. Try a clearer photo or the CSV export."); return; }
-      // OCR rows are previewed locally; publish goes through the same decision flow.
-      const batch: ImportBatch = { id: `ocr-${Date.now()}`, filename: file.name, importedAt: new Date().toISOString(), rows, publishedFingerprints: [] };
-      setActiveBatch(batch);
-      setDecisions(Object.fromEntries(rows.map((r) => [r.fingerprint, { action: r.suggestion === "contribution" ? "verify" : "exclude", consent: false, senderName: r.senderName }])));
-    } catch { setError("OCR failed on that image. Try the CSV export instead."); }
-    setBusy(null);
+      const text = await ocrImageToText(file);
+      if (!text.trim()) throw new Error("OCR found no text. Try a clearer photo or a bank CSV.");
+      const form = new FormData();
+      form.set("ocrText", text);
+      form.set("filename", file.name);
+      await submitUpload(form);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "OCR failed. Try a bank CSV instead.");
+    } finally { setBusy(null); if (fileInput.current) fileInput.current.value = ""; }
   }
 
   function onDrop(e: DragEvent) {
@@ -96,22 +113,43 @@ export default function AdminPage() {
     if (/\.(png|jpe?g|webp)$/i.test(file.name)) void ocrUpload(file); else void upload(file);
   }
 
+  function draftPayload() {
+    return { decisions: Object.entries(decisions).map(([fingerprint, d]) => ({ fingerprint, ...d })), discardedFingerprints: discarded };
+  }
+
+  async function saveDraft(close = false) {
+    if (!activeBatch || busy) return;
+    setBusy("draft"); setError(null); setNotice(null);
+    try {
+      const res = await fetch(`/api/fundraiser/admin/batches/${encodeURIComponent(activeBatch.id)}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draftPayload()),
+      });
+      if (!res.ok) throw new Error(await responseMessage(res, "Draft could not be saved. Run the latest SQL migration."));
+      const result = await res.json() as { batch: ImportBatch };
+      setActiveBatch(close ? null : result.batch);
+      setNotice("Draft saved. No contributions were published.");
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Draft save failed."); }
+    finally { setBusy(null); }
+  }
+
   async function publish() {
-    if (!activeBatch) return;
-    setBusy("publish");
-    const res = await fetch("/api/fundraiser/admin/publish", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ batchId: activeBatch.id, decisions: Object.entries(decisions).map(([fingerprint, d]) => ({ fingerprint, ...d })) }),
-    });
-    setBusy(null);
-    if (res.ok) {
-      const result = await res.json() as { added: number; duplicates: number };
-      setError(null);
+    if (!activeBatch || busy) return;
+    setBusy("publish"); setError(null); setNotice(null);
+    try {
+      const res = await fetch("/api/fundraiser/admin/publish", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ batchId: activeBatch.id, ...draftPayload() }),
+      });
+      if (!res.ok) throw new Error(await responseMessage(res, "Publishing failed. Save the draft and retry."));
+      const result = await res.json() as { added: number; verifiedAdded: number; duplicates: number; removed: number };
       setActiveBatch(null);
       await load();
       setTab("ledger");
-      alert(`Published ${result.added} contribution(s). ${result.duplicates} duplicate(s) skipped.`);
-    } else setError("Publish failed — the preview may have expired. Upload again.");
+      setNotice(`${result.verifiedAdded} verified gifts published, ${result.added - result.verifiedAdded} private rows, ${result.removed} removed and ${result.duplicates} duplicates skipped.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "Publishing failed."); }
+    finally { setBusy(null); }
   }
 
   async function patchContribution(c: Contribution, patch: Record<string, unknown>) {
@@ -193,9 +231,11 @@ export default function AdminPage() {
       </nav>
 
       {error && <p role="alert" className="mt-4 rounded-lg bg-peach px-4 py-3 text-sm text-danger">{error}</p>}
+      {notice && <p role="status" className="mt-4 rounded-lg bg-accent-soft px-4 py-3 text-sm text-accent">{notice}</p>}
 
       {tab === "import" && (
         <section className="mt-8">
+          {!activeBatch && <>
           <div
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)} onDrop={onDrop}
@@ -212,32 +252,22 @@ export default function AdminPage() {
             {busy === "ocr" && <p className="mt-3 text-sm">Running OCR in your browser…</p>}
           </div>
           <p className="mt-3 text-sm text-muted">Navi CSV, HDFC / SBI / Paytm exports and similar formats are auto-detected. The original file is never stored or shown publicly — only parsed rows, with account numbers and transaction references stripped.</p>
+          </>}
 
           {activeBatch && (
-            <div className="mt-8">
-              <h2 className="text-lg font-semibold">Preview — {activeBatch.filename}</h2>
-              <p className="mt-1 text-sm text-muted">Check each row. Credits become contributions; debits, self-transfers and recharges stay excluded. Nothing is public until you publish.</p>
-              <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-field">
-                <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead className="bg-accent-soft text-accent"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Sender / narration</th><th className="px-3 py-2">Method</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Decision</th><th className="px-3 py-2">Show name publicly</th></tr></thead>
-                  <tbody>
-                    {activeBatch.rows.map((r: ParsedTransaction) => (
-                      <PreviewRow key={r.fingerprint} row={r} decision={decisions[r.fingerprint]} onChange={(d) => setDecisions((prev) => ({ ...prev, [r.fingerprint]: d }))} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <button onClick={publish} disabled={busy === "publish"} className="mt-5 rounded-lg bg-ink px-5 py-3 font-medium text-canvas disabled:opacity-50">
-                {busy === "publish" ? "Publishing…" : "Publish selected to the public ledger"}
-              </button>
-            </div>
+            <DraftReviewPanel key={activeBatch.id} batch={activeBatch} decisions={decisions} discarded={discarded} busy={!!busy}
+              onDecision={(fingerprint, decision) => setDecisions((previous) => ({ ...previous, [fingerprint]: decision }))}
+              onDiscarded={setDiscarded} onSave={() => void saveDraft()} onPublish={() => void publish()} onClose={() => void saveDraft(true)} />
           )}
 
           {data && data.batches.length > 0 && !activeBatch && (
             <div className="mt-8">
-              <h2 className="font-semibold">Recent imports</h2>
-              <ul className="mt-2 space-y-1 text-sm">
-                {data.batches.map((b) => <li key={b.id}>{b.filename} · {b.rows.length} rows · {new Date(b.importedAt).toLocaleString("en-IN")} · {b.publishedFingerprints.length} published</li>)}
+              <h2 className="text-lg font-bold">Recent imports</h2>
+              <ul className="mt-3 grid gap-2">
+                {data.batches.map((b) => <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-field p-4 text-sm">
+                  <div className="min-w-0"><p className="break-words font-semibold">{b.filename}</p><p className="mt-1 text-muted">{b.rows.length} rows · {b.discardedFingerprints?.length ?? 0} removed · {new Date(b.importedAt).toLocaleDateString("en-IN")}</p></div>
+                  {b.finalizedAt ? <span className="rounded-md bg-accent-soft px-3 py-1.5 font-medium text-accent">Finalized</span> : <button type="button" disabled={!!busy} onClick={() => openReview(b, data.contributions)} className="rounded-lg border border-line px-3 py-2 font-semibold text-accent">Resume review</button>}
+                </li>)}
               </ul>
             </div>
           )}
@@ -263,11 +293,11 @@ export default function AdminPage() {
                 <select aria-label="Status" value={c.status} disabled={busy === c.id}
                   onChange={(e) => void patchContribution(c, { status: e.target.value })}
                   className="rounded-md border border-line bg-field px-2 py-1">
-                  <option value="verified">Verified</option><option value="pending">Pending</option><option value="excluded">Excluded</option><option value="refund">Refund</option>
+                  {(canVerify(c) || c.status === "verified") && <option value="verified">Verified</option>}<option value="pending">Pending</option><option value="excluded">Excluded</option><option value="refund">Refund</option>
                 </select>
                 <label className="flex items-center gap-1.5"><input type="checkbox" checked={c.consent} onChange={(e) => void patchContribution(c, { consent: e.target.checked })} /> Public name</label>
                 <input aria-label="Corrected sender name" defaultValue={c.senderName ?? ""} placeholder="Correct name…"
-                  onBlur={(e) => { const v = e.target.value.trim(); if (v !== (c.senderName ?? "")) void patchContribution(c, { senderName: v || null }); }}
+                  onBlur={(e) => { const v = e.target.value.trim(); if (v !== (c.senderName ?? "")) void patchContribution(c, { senderName: v || null, consent: false }); }}
                   className="w-40 rounded-md border border-line bg-field px-2 py-1" />
               </div>
             ))}
@@ -317,59 +347,67 @@ export default function AdminPage() {
       )}
 
       {tab === "settings" && data && (
-        <SettingsForm settings={data.settings} onSaved={load} />
+        <SettingsForm settings={data.settings} mode={data.mode} onSaved={load} />
       )}
     </main>
   );
 }
 
-function PreviewRow({ row, decision, onChange }: {
-  row: ParsedTransaction;
-  decision?: { action: "verify" | "pending" | "exclude" | "refund"; consent: boolean; senderName: string | null };
-  onChange: (d: { action: "verify" | "pending" | "exclude" | "refund"; consent: boolean; senderName: string | null }) => void;
-}) {
-  const d = decision ?? { action: "exclude", consent: false, senderName: row.senderName };
-  return (
-    <tr className={row.suggestion !== "contribution" ? "opacity-60" : ""}>
-      <td className="px-3 py-2 whitespace-nowrap">{row.dateISO}{row.time ? <span className="block text-xs text-muted">{row.time}</span> : ""}</td>
-      <td className="px-3 py-2">
-        <input aria-label="Sender name" value={d.senderName ?? ""} placeholder="No name extracted"
-          onChange={(e) => onChange({ ...d, senderName: e.target.value || null })} className="w-48 rounded-md border border-line bg-field px-2 py-1" />
-        {row.narrationSummary && <span className="block text-xs text-muted">{row.narrationSummary}</span>}
-        {row.reviewReasons.length > 0 && <span className="block text-xs text-danger">{row.reviewReasons.join(" ")}</span>}
-      </td>
-      <td className="px-3 py-2">{row.method}</td>
-      <td className="px-3 py-2 tabular-nums">{formatINR(row.amountPaise)}</td>
-      <td className="px-3 py-2">
-        <select aria-label="Decision" value={d.action} onChange={(e) => onChange({ ...d, action: e.target.value as typeof d.action })} className="rounded-md border border-line bg-field px-2 py-1">
-          <option value="verify">Verify</option><option value="pending">Hold</option><option value="exclude">Exclude</option><option value="refund">Refund</option>
-        </select>
-      </td>
-      <td className="px-3 py-2"><input type="checkbox" checked={d.consent} onChange={(e) => onChange({ ...d, consent: e.target.checked })} aria-label="Show name publicly" /></td>
-    </tr>
-  );
+async function responseMessage(response: Response, fallback: string) {
+  try {
+    const payload = await response.json() as { error?: { message?: string } };
+    return payload.error?.message === "Something broke on our side. Try again." ? fallback : payload.error?.message || fallback;
+  } catch { return fallback; }
 }
 
-function SettingsForm({ settings, onSaved }: { settings: FundraiserSettings; onSaved: () => Promise<unknown> }) {
+const themeNames: Record<RecognitionTheme, string> = { gold: "Royal Gold", emerald: "Emerald", violet: "Royal Violet" };
+
+function SettingsForm({ settings, mode, onSaved }: { settings: FundraiserSettings; mode: string; onSaved: () => Promise<unknown> }) {
   const [title, setTitle] = useState(settings.title);
   const [subtitle, setSubtitle] = useState(settings.subtitle);
   const [goal, setGoal] = useState(String(settings.goalPaise / 100));
-  const [saved, setSaved] = useState(false);
+  const [showRecognition, setShowRecognition] = useState(settings.showTopContributors);
+  const [theme, setTheme] = useState<RecognitionTheme>(settings.recognitionTheme);
+  const [savedGoal, setSavedGoal] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
   async function save(e: React.FormEvent) {
-    e.preventDefault(); setSaved(false);
-    const res = await fetch("/api/fundraiser/admin/settings", {
-      method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, subtitle, goalRupees: Number(goal) }),
-    });
-    if (res.ok) { setSaved(true); await onSaved(); }
+    e.preventDefault(); setSavedGoal(null); setError(null); setSaving(true);
+    try {
+      const res = await fetch("/api/fundraiser/admin/settings", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, subtitle, goalRupees: Number(goal), showTopContributors: showRecognition, recognitionTheme: theme }),
+      });
+      if (!res.ok) throw new Error(await responseMessage(res, "Could not save settings. Check Supabase and run the latest SQL migration."));
+      const result = await res.json() as { settings: FundraiserSettings };
+      setGoal(String(result.settings.goalPaise / 100));
+      setSavedGoal(result.settings.goalPaise);
+      await onSaved();
+    } catch (e) { setError(e instanceof Error ? e.message : "Settings could not be saved."); }
+    finally { setSaving(false); }
   }
+
   return (
-    <form onSubmit={save} className="mt-6 max-w-lg space-y-4 rounded-xl border border-line bg-field p-5 sm:p-6">
-      <label className="block text-sm">Headline<input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" required /></label>
-      <label className="block text-sm">Description<input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" /></label>
-      <label className="block text-sm">Goal (₹)<input value={goal} onChange={(e) => setGoal(e.target.value)} type="number" min="1" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" required /></label>
-      <button className="rounded-lg bg-ink px-5 py-3 font-medium text-canvas">Save settings</button>
-      {saved && <p className="text-sm text-accent">Saved.</p>}
+    <form onSubmit={save} className="mt-6 max-w-2xl space-y-5 rounded-xl border border-line bg-field p-5 sm:p-6">
+      <div><h2 className="text-xl font-bold">Fundraiser settings</h2><p className="mt-1 text-sm text-muted">Saved directly to {mode === "supabase" ? "Supabase" : "local development storage"}.</p></div>
+      <label className="block text-sm font-medium">Headline<input value={title} minLength={3} maxLength={120} onChange={(e) => { setTitle(e.target.value); setSavedGoal(null); }} className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2.5" required /></label>
+      <label className="block text-sm font-medium">Description<textarea value={subtitle} maxLength={240} rows={3} onChange={(e) => { setSubtitle(e.target.value); setSavedGoal(null); }} className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2.5" /></label>
+      <label className="block text-sm font-medium">Fundraising goal (₹)<input value={goal} onChange={(e) => { setGoal(e.target.value); setSavedGoal(null); }} type="number" min="1" max="100000000" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2.5 text-lg font-bold tabular-nums" required /></label>
+      <fieldset className="space-y-3 border-t border-line pt-5">
+        <legend className="font-bold">Contributor recognition</legend>
+        <label className="flex items-center gap-3 text-sm font-medium"><input type="checkbox" checked={showRecognition} onChange={(e) => { setShowRecognition(e.target.checked); setSavedGoal(null); }} /> Show top contributors on the public page</label>
+        {showRecognition && <div className="grid grid-cols-3 gap-2">
+          {RECOGNITION_THEMES.map((item) => <label key={item} className={`recognition-${item} cursor-pointer rounded-lg border p-2 text-center text-xs font-semibold ${theme === item ? "border-accent" : "border-line"}`}>
+            <span className={`mb-2 block h-10 rounded-md ${item === "gold" ? "bg-[#514018]" : item === "emerald" ? "bg-[#174b38]" : "bg-[#492e70]"}`} />
+            <span className="flex flex-wrap items-center justify-center gap-1"><input type="radio" name="recognition" value={item} checked={theme === item} onChange={() => { setTheme(item); setSavedGoal(null); }} /> {themeNames[item]}</span>
+          </label>)}
+        </div>}
+        <p className="text-xs text-muted">Only verified gifts with public name consent can appear in recognition. It does not grant admin access.</p>
+      </fieldset>
+      <button disabled={saving} className="w-full rounded-lg bg-ink px-5 py-3 font-semibold text-canvas disabled:opacity-50 sm:w-auto">{saving ? "Saving…" : "Save settings"}</button>
+      {error && <p role="alert" className="rounded-lg bg-peach p-3 text-sm text-danger">{error}</p>}
+      {savedGoal !== null && <div role="status" className="rounded-lg bg-accent-soft p-3 text-sm text-accent">Goal saved: <strong>{formatINR(savedGoal)}</strong>. <Link href="/" className="font-semibold underline">View public ledger</Link></div>}
     </form>
   );
 }

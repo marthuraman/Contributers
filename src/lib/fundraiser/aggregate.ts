@@ -141,3 +141,17 @@ export function progress(settings: FundraiserSettings, totalPaise: number) {
 }
 
 export { maskName };
+
+/** Rank only gifts whose contributor explicitly agreed to display their name.
+ * Never merge a private donation into a named public leaderboard total.
+ * No normalized identity key, fingerprint or raw transaction data leaves this helper.
+ */
+export function topPublicContributors(all: Contribution[], limit = 3) {
+  const eligible = verifiedContributions(all).filter((c) => c.consent && c.senderKey && c.senderName?.trim());
+  const sorted = contributors(eligible).slice(0, limit);
+  let rank = 0;
+  return sorted.map((c, i) => {
+    if (i === 0 || sorted[i - 1]?.totalPaise !== c.totalPaise) rank = i + 1;
+    return { rank, displayName: c.displayName, totalPaise: c.totalPaise, count: c.count };
+  });
+}
