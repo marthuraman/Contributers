@@ -179,3 +179,14 @@ tests/unit/                 Fundraiser parsing and ledger tests
 - Save and resume drafts before publishing. Finalized imports retain removed fingerprints privately for audit; those rows are never inserted in the contribution ledger.
 - Settings controls public contributor recognition and three recognition styles. Overall and daily rankings sum verified gifts; full names are shown only if each verified gift from that identity consents, otherwise masked or anonymous.
 - Supabase is required in a Vercel deployment: failed reads report an error rather than displaying an empty ledger or default goal.
+
+### Zero-collection dates
+
+Run [20261223030000_zero_collection_days.sql](supabase/migrations/20261223030000_zero_collection_days.sql)
+after the earlier migrations. In Admin → Ledger → Add zero day, select an individual date
+or inclusive date range. This publishes calendar-day entries, not fake bank transactions.
+Dates with verified contributions are skipped; future dates are rejected; recording the same
+date twice is harmless. You can remove a zero day at any time. A subsequently verified gift
+clears its zero marker. Public day numbers count calendar days from the earliest published
+date; missing/unrecorded dates are not claimed as zero. Transaction exports contain actual
+transaction rows only, so zero days do not inflate contributor or gift counts.

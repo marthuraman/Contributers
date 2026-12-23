@@ -80,6 +80,8 @@ export interface StoreData {
   contributions: Contribution[];
   batches: ImportBatch[];
   audit: AuditEntry[];
+  /** Admin-confirmed dates with no verified collections. */
+  zeroDays?: string[];
 }
 
 /** What the public ever sees: verified only, name masked unless consent. */
@@ -106,6 +108,8 @@ export interface DayGroup {
   count: number;
   contributions: PublicContribution[];
   topContributors?: PublicLeader[];
+  zeroCollection?: boolean;
+  dayNumber?: number;
 }
 
 export interface ContributorSummary {

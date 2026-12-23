@@ -22,8 +22,8 @@ export default async function LedgerPage() {
   const data = await getStore().load(true);
   const t = totals(data.contributions);
   const { pct, remainingPaise } = progress(data.settings, t.totalPaise);
-  const days = groupByDay(data.contributions, data.settings.showTopContributors);
-  const chart = chartSeries(data.contributions);
+  const days = groupByDay(data.contributions, data.settings.showTopContributors, data.zeroDays);
+  const chart = chartSeries(data.contributions, 14, data.zeroDays);
   const maxChart = Math.max(1, ...chart.map((p) => p.totalPaise));
   const today = todayTotalPaise(data.contributions);
 
@@ -76,13 +76,13 @@ export default async function LedgerPage() {
           <div className="daily-chart" aria-label="Daily contribution totals, starting from the latest day" tabIndex={0}>
             {[...chart].reverse().map((point) => (
               <div key={point.dateISO} className="daily-column">
-                <span className="daily-value">{formatINR(point.totalPaise)}</span>
-                <progress className="daily-bar" max={maxChart} value={point.totalPaise} aria-label={`${shortDate(point.dateISO)}: ${formatINR(point.totalPaise)}`} />
+                <span className="daily-value">{point.recorded ? formatINR(point.totalPaise) : "—"}</span>
+                <progress className="daily-bar" max={maxChart} value={point.totalPaise} aria-label={`${shortDate(point.dateISO)}: ${point.recorded ? formatINR(point.totalPaise) : "Not recorded"}`} />
                 <span className="daily-date">{shortDate(point.dateISO)}</span>
               </div>
             ))}
           </div>
-          <p className="chart-hint">Scroll for earlier days</p>
+          <p className="chart-hint">Scroll for earlier days · — means not recorded</p>
           </div>
         ) : (
           <div className="chart-empty">

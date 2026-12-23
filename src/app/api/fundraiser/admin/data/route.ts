@@ -19,5 +19,6 @@ export const GET = route(async () => {
     contributions: data.contributions,
     batches: data.batches,
     audit: data.audit,
+    zeroDays: data.zeroDays ?? [],
   });
 });

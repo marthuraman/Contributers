@@ -242,3 +242,8 @@
   .daily-winners ol { grid-template-columns: 1fr; }
   .daily-winner-amount { flex-basis: auto; font-size: .9rem; }
 }
+
+.zero-collection-note { display: flex; gap: 12px; align-items: center; padding: 18px 20px; color: var(--muted); }
+.zero-collection-note svg { flex: none; color: var(--accent); }
+.zero-collection-note strong { display: block; color: var(--ink); font-size: .9rem; }
+.zero-collection-note small { display: block; font-size: .8rem; margin-top: 2px; }

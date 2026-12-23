@@ -8,10 +8,12 @@ import { ocrImageToText } from "@/lib/fundraiser/ocr";
 import { RECOGNITION_THEMES, type Contribution, type ImportBatch, type FundraiserSettings, type AuditEntry, type ReviewDecision, type RecognitionTheme, type ParsedTransaction } from "@/lib/fundraiser/types";
 import { initialReview, canVerify } from "@/lib/fundraiser/review";
 import { DraftReviewPanel } from "@/components/draft-review-panel";
+import { ZeroDayManager } from "@/components/zero-day-manager";
+import type { ZeroDayResult } from "@/lib/fundraiser/zero-days";
 
 interface AdminData {
   actor: string; mode: string; settings: FundraiserSettings;
-  contributions: Contribution[]; batches: ImportBatch[]; audit: AuditEntry[];
+  contributions: Contribution[]; batches: ImportBatch[]; audit: AuditEntry[]; zeroDays?: string[];
 }
 
 type DeleteTarget = { kind: "statement"; batch: ImportBatch } | { kind: "transaction"; contribution: ParsedTransaction };
@@ -199,6 +201,26 @@ export default function AdminPage() {
     } finally { setBusy(null); }
   }
 
+  async function changeZeroDays(start: string, end: string | undefined, remove: boolean): Promise<ZeroDayResult | null> {
+    if (busy) return null;
+    setBusy("zero-days"); setError(null); setNotice(null);
+    try {
+      const res = await fetch("/api/fundraiser/admin/zero-days", {
+        method: remove ? "DELETE" : "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ start, end }),
+      });
+      if (!res.ok) throw new Error(await responseMessage(res, "Could not save zero-collection dates. Check the new Supabase migration."));
+      const result = await res.json() as ZeroDayResult;
+      await load();
+      setNotice(remove ? (result.removed ? "Zero-collection date removed." : "This date was already removed.") :
+        `${result.added} zero-collection ${result.added === 1 ? "day" : "days"} published.${result.alreadyRecorded ? ` ${result.alreadyRecorded} already recorded.` : ""}${result.skippedWithContributions ? ` ${result.skippedWithContributions} skipped because verified gifts exist.` : ""}`);
+      return result;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save collection dates.");
+      return null;
+    } finally { setBusy(null); }
+  }
+
   if (checkingSession) {
     return <main className="mx-auto grid min-h-svh place-items-center px-5"><p className="text-muted" role="status">Checking your session…</p></main>;
   }
@@ -323,6 +345,7 @@ export default function AdminPage() {
 
       {tab === "ledger" && data && (
         <section className="mt-8">
+          <ZeroDayManager dates={data.zeroDays ?? []} busy={!!busy} onChange={changeZeroDays} />
           <div className="flex flex-wrap gap-3">
             <a className="rounded-lg border border-line px-4 py-2 text-sm font-medium" href="/api/fundraiser/admin/export?format=csv">Export CSV</a>
             <a className="rounded-lg border border-line px-4 py-2 text-sm font-medium" href="/api/fundraiser/admin/export?format=pdf">Export PDF</a>

@@ -1,4 +1,5 @@
 import { maskName, publicDisplayName } from "./parse";
+import { isCalendarDate } from "./zero-days";
 import type {
   Contribution, ContributorSummary, DayGroup, FundraiserSettings, PublicContribution, PublicLeader,
 } from "./types";
@@ -26,7 +27,7 @@ export function repeatKeysFor(list: Contribution[]): Set<string> {
   return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([k]) => k));
 }
 
-export function groupByDay(all: Contribution[], includeLeaders = false): DayGroup[] {
+export function groupByDay(all: Contribution[], includeLeaders = false, zeroDays: string[] = []): DayGroup[] {
   const verified = verifiedContributions(all);
   const repeats = repeatKeysFor(verified);
   const byDay = new Map<string, DayGroup>();
@@ -39,8 +40,17 @@ export function groupByDay(all: Contribution[], includeLeaders = false): DayGrou
     byDay.set(c.dateISO, group);
     if (includeLeaders) { const rows = dailyRows.get(c.dateISO) ?? []; rows.push(c); dailyRows.set(c.dateISO, rows); }
   }
+  for (const dateISO of zeroDays) {
+    if (isCalendarDate(dateISO) && !byDay.has(dateISO)) byDay.set(dateISO, { dateISO, totalPaise: 0, count: 0, contributions: [], zeroCollection: true });
+  }
   const maskedKeys = includeLeaders ? privateNameKeys(verified) : new Set<string>();
-  return [...byDay.values()].map((day) => includeLeaders ? { ...day, topContributors: topPublicContributors(dailyRows.get(day.dateISO) ?? [], 3, maskedKeys) } : day).sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+  const sorted = [...byDay.values()].sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+  const start = sorted.at(-1)?.dateISO;
+  return sorted.map((day) => ({
+    ...day,
+    dayNumber: start ? Math.round((Date.parse(day.dateISO) - Date.parse(start)) / 86400000) + 1 : undefined,
+    ...(includeLeaders ? { topContributors: topPublicContributors(dailyRows.get(day.dateISO) ?? [], 3, maskedKeys) } : {}),
+  }));
 }
 
 export function totals(all: Contribution[]) {
@@ -108,21 +118,21 @@ export function possibleMatches(all: Contribution[]): Array<[ContributorSummary,
   return pairs;
 }
 
-export function chartSeries(all: Contribution[], days = 14) {
-  const groups = groupByDay(all);
+export function chartSeries(all: Contribution[], days = 14, zeroDays: string[] = []) {
+  const groups = groupByDay(all, false, zeroDays);
   const byDate = new Map(groups.map((g) => [g.dateISO, g.totalPaise]));
-  const out: Array<{ dateISO: string; totalPaise: number }> = [];
+  const out: Array<{ dateISO: string; totalPaise: number; recorded: boolean }> = [];
   const today = new Date(`${istTodayISO()}T12:00:00Z`);
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(today);
     d.setUTCDate(d.getUTCDate() - i);
     const iso = d.toISOString().slice(0, 10);
-    out.push({ dateISO: iso, totalPaise: byDate.get(iso) ?? 0 });
+    out.push({ dateISO: iso, totalPaise: byDate.get(iso) ?? 0, recorded: byDate.has(iso) });
   }
   // If the data is older than the window (e.g. a December statement viewed later),
   // fall back to the actual contribution days so the chart is never empty.
-  if (out.every((p) => p.totalPaise === 0) && groups.length) {
-    return groups.slice(0, days).reverse().map((g) => ({ dateISO: g.dateISO, totalPaise: g.totalPaise }));
+  if (out.every((p) => !p.recorded) && groups.length) {
+    return groups.slice(0, days).reverse().map((g) => ({ dateISO: g.dateISO, totalPaise: g.totalPaise, recorded: true }));
   }
   return out;
 }

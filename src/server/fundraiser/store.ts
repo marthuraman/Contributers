@@ -15,6 +15,8 @@ import { DEFAULT_SETTINGS, RECOGNITION_THEMES, type Contribution, type Fundraise
 
 import { applyDeletion, type DeletionRequest, type DeletionResult } from "./deletion";
 import { ApiError } from "@/server/errors";
+import { type ZeroDayResult } from "@/lib/fundraiser/zero-days";
+import { verifiedContributions } from "@/lib/fundraiser/aggregate";
 
 export type StorageMode = "supabase" | "local";
 
@@ -33,6 +35,7 @@ const reviewChanged = () => new ApiError("invalid_request", { message: "This imp
 export interface FundraiserStore {
   readonly mode: StorageMode;
   load(publicOnly?: boolean): Promise<StoreData>;
+  changeZeroDays(dates: string[], remove: boolean, actor: string): Promise<ZeroDayResult>;
   saveSettings(settings: FundraiserSettings): Promise<FundraiserSettings>;
   saveBatch(batch: ImportBatch): Promise<void>;
   writeReview(batch: ImportBatch, candidates: Contribution[], actor: string, publish: boolean, duplicates?: number): Promise<ReviewWriteResult>;
@@ -55,7 +58,7 @@ export function supabaseAdmin(): SupabaseClient | null {
 }
 
 function emptyData(): StoreData {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS, updatedAt: new Date().toISOString() }, contributions: [], batches: [], audit: [] };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS, updatedAt: new Date().toISOString() }, contributions: [], batches: [], audit: [], zeroDays: [] };
 }
 
 const LOCAL_FILE = path.join(process.cwd(), "data", "fundraiser-store.json");
@@ -65,17 +68,37 @@ class LocalStore implements FundraiserStore {
   async load(publicOnly = false): Promise<StoreData> {
     try {
       const parsed = JSON.parse(await readFile(LOCAL_FILE, "utf8")) as StoreData;
-      const data = parsed.version === 1 ? { ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } } : emptyData();
+      const data = parsed.version === 1 ? { ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings }, zeroDays: parsed.zeroDays ?? [] } : emptyData();
       return publicOnly ? { ...data, contributions: data.contributions.filter((c) => c.status === "verified" && c.direction === "credit" && !c.isRefund), batches: [], audit: [] } : data;
     } catch {
       return emptyData();
     }
   }
   async save(data: StoreData): Promise<void> {
+    const funded = new Set(verifiedContributions(data.contributions).map(c => c.dateISO));
+    data.zeroDays = (data.zeroDays ?? []).filter(date => !funded.has(date));
     await mkdir(path.dirname(LOCAL_FILE), { recursive: true });
     const tmp = `${LOCAL_FILE}.tmp`;
     await writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
     await rename(tmp, LOCAL_FILE);
+  }
+  async changeZeroDays(dates: string[], remove: boolean, actor: string): Promise<ZeroDayResult> {
+    const data = await this.load();
+    const existing = new Set(data.zeroDays ?? []);
+    const funded = new Set(verifiedContributions(data.contributions).map(c => c.dateISO));
+    const result = { added: 0, removed: 0, alreadyRecorded: 0, skippedWithContributions: 0 };
+    for (const date of new Set(dates)) {
+      if (remove) { if (existing.delete(date)) result.removed++; }
+      else if (funded.has(date)) result.skippedWithContributions++;
+      else if (existing.has(date)) result.alreadyRecorded++;
+      else { existing.add(date); result.added++; }
+    }
+    if (result.added || result.removed) {
+      data.zeroDays = [...existing].sort();
+      data.audit.unshift({ id: randomUUID(), at: new Date().toISOString(), actor, action: "collection_days.updated", detail: `${result.added} zero-collection dates added; ${result.removed} removed.` });
+      await this.save(data);
+    }
+    return result;
   }
   async saveSettings(settings: FundraiserSettings) {
     const data = await this.load();
@@ -225,10 +248,19 @@ class SupabaseStore implements FundraiserStore {
       contributions.push(...(rows ?? []).map((row) => rowToContribution(row as Record<string, unknown>)));
       if (!rows || rows.length < pageSize) break;
     }
+    const zeroDays: string[] = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await client.from("fundraiser_zero_days").select("date_iso").order("date_iso").range(offset, offset + 499);
+      // The optional feature must not take down existing deployments awaiting the migration.
+      if (error && offset === 0 && ["PGRST205", "42P01"].includes(error.code)) break;
+      if (error) throw error;
+      zeroDays.push(...(data ?? []).map(row => String(row.date_iso)));
+      if (!data || data.length < 500) break;
+    }
     return {
       version: 1,
       settings: this.settingsFromRow(settingsResult.data),
-      contributions,
+      contributions, zeroDays,
       audit: (auditResult.data ?? []).map((r) => ({
         id: String(r.id), at: String(r.at), actor: String(r.actor), action: String(r.action),
         detail: String(r.detail), fingerprint: (r.fingerprint as string | null) ?? undefined,
@@ -241,6 +273,14 @@ class SupabaseStore implements FundraiserStore {
         finalizedAt: (b.finalized_at as string | null) ?? null,
       })),
     };
+  }
+  async changeZeroDays(dates: string[], remove: boolean, actor: string): Promise<ZeroDayResult> {
+    const { data, error } = await this.client().rpc("fundraiser_change_zero_days", { p_dates: dates, p_remove: remove, p_actor: actor });
+    if (error) {
+      if (["PGRST202", "PGRST205", "42883", "42P01"].includes(error.code)) throw new ApiError("database_unavailable", { message: "Run 20261223030000_zero_collection_days.sql in Supabase SQL Editor to enable zero-collection days." });
+      throw error;
+    }
+    return data as ZeroDayResult;
   }
   async saveSettings(settings: FundraiserSettings): Promise<FundraiserSettings> {
     // Update configuration only; publishing or importing must never overwrite it.

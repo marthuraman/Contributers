@@ -19,9 +19,9 @@ export const GET = route(async () => {
       recognitionTheme: data.settings.recognitionTheme,
     },
     totals: { totalPaise: t.totalPaise, count: t.count, uniqueContributors: t.uniqueContributors, remainingPaise, progressPct: Math.round(pct * 10) / 10, todayPaise: todayTotalPaise(data.contributions) },
-    chart: chartSeries(data.contributions),
+    chart: chartSeries(data.contributions, 14, data.zeroDays),
     topContributors: data.settings.showTopContributors ? topPublicContributors(data.contributions) : [],
-    days: groupByDay(data.contributions, data.settings.showTopContributors),
+    days: groupByDay(data.contributions, data.settings.showTopContributors, data.zeroDays),
     storage: store.mode,
   });
 });

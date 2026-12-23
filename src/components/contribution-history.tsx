@@ -16,7 +16,8 @@ export function ContributionHistory({ days, theme }: { days: DayGroup[]; theme: 
   const filtered = useMemo(() => {
     if (!normalized) return days;
     return days.flatMap((day) => {
-      const dateMatches = day.dateISO.includes(normalized) || dateLabel(day.dateISO).toLowerCase().includes(normalized);
+      const dateMatches = day.dateISO.includes(normalized) || dateLabel(day.dateISO).toLowerCase().includes(normalized) || `day ${day.dayNumber}`.includes(normalized);
+      if (day.zeroCollection) return dateMatches || "zero collection no contributions ₹0".includes(normalized) ? [day] : [];
       const contributions = dateMatches ? day.contributions : day.contributions.filter((c) =>
         `${c.displayName} ${c.method}`.toLowerCase().includes(normalized),
       );
@@ -33,7 +34,7 @@ export function ContributionHistory({ days, theme }: { days: DayGroup[]; theme: 
   return (
     <section className="history-section" id="contributions" aria-labelledby="history-title">
       <div className="ledger-section-heading history-heading">
-        <div><h2 id="history-title">Contribution history</h2><p>Every verified contribution, day by day.</p></div>
+        <div><h2 id="history-title">Contribution history</h2><p>Verified gifts and recorded zero-collection days.</p></div>
         <span className="history-count">{total.toLocaleString("en-IN")} {total === 1 ? "contribution" : "contributions"}</span>
       </div>
       {days.length > 0 && (
@@ -41,10 +42,10 @@ export function ContributionHistory({ days, theme }: { days: DayGroup[]; theme: 
           <label className="history-search">
             <Search size={18} aria-hidden />
             <span className="sr-only">Search by public name, date or payment method</span>
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, date or method" />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, date or day" />
             {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><X size={17} aria-hidden /></button>}
           </label>
-          <span className="history-results" aria-live="polite">{normalized ? `${shown} of ${total} matching` : "Newest first"}</span>
+          <span className="history-results" aria-live="polite">{normalized ? `${filtered.length} matching days · ${shown} gifts` : "Newest first"}</span>
         </div>
       )}
       {days.length === 0 ? (
@@ -60,7 +61,7 @@ export function ContributionHistory({ days, theme }: { days: DayGroup[]; theme: 
           {filtered.map((day) => (
             <article key={day.dateISO} className="ledger-day">
               <header className="ledger-day-header">
-                <div className="day-label"><span className="day-icon"><CalendarDays size={17} aria-hidden /></span><div><h3>{dateLabel(day.dateISO)}</h3><p>{day.count} {day.count === 1 ? "contribution" : "contributions"}</p></div></div>
+                <div className="day-label"><span className="day-icon"><CalendarDays size={17} aria-hidden /></span><div><h3>{day.dayNumber ? `Day ${day.dayNumber} · ` : ""}{dateLabel(day.dateISO)}</h3><p>{day.count} {day.count === 1 ? "contribution" : "contributions"}</p></div></div>
                 <div className="day-total"><span>{normalized ? "Matching total" : "Day total"}</span><strong>{formatINR(day.totalPaise)}</strong></div>
               </header>
               {!normalized && !!day.topContributors?.length && (
@@ -77,7 +78,7 @@ export function ContributionHistory({ days, theme }: { days: DayGroup[]; theme: 
                   </ol>
                 </div>
               )}
-              <ul className="day-rows">
+              {day.zeroCollection ? <div className="zero-collection-note"><HeartHandshake size={19} aria-hidden /><span><strong>No collections recorded</strong><small>₹0 collected on this day.</small></span></div> : <ul className="day-rows">
                 {day.contributions.map((c) => (
                   <li key={c.id} className="ledger-row">
                     <span className="donor-icon" aria-hidden>{c.displayName === "Anonymous Contributor" ? <HeartHandshake size={17} /> : (c.displayName.trim().charAt(0).toUpperCase() || "•")}</span>
@@ -88,7 +89,7 @@ export function ContributionHistory({ days, theme }: { days: DayGroup[]; theme: 
                     <strong className="donor-amount">{formatINR(c.amountPaise)}</strong>
                   </li>
                 ))}
-              </ul>
+              </ul>}
             </article>
           ))}
         </div>
