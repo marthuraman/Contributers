@@ -95,7 +95,7 @@ export function detectColumns(headers: string[]): Record<string, number> | null 
   const credit = find("credit", "deposit", "inflow");
   const debit = find("debit", "withdrawal", "outflow", "payment");
   const account = find("account");
-  if (date < 0 || (details < 0 && credit < 0 && debit < 0)) return null;
+  if (date < 0 || details < 0 || (amount < 0 && credit < 0 && debit < 0)) return null;
   return { date, details, amount: amount ?? -1, credit: credit ?? -1, debit: debit ?? -1, account: account ?? -1 };
 }
 
@@ -223,12 +223,18 @@ export function buildTransaction(input: {
 }
 
 export function parseCsvStatement(text: string, sourceHint?: string): ParsedTransaction[] {
-  const rows = parseCsv(text);
-  if (rows.length < 2) return [];
-  const header = rows[0]; if (!header) return []; const columns = detectColumns(header);
-  if (!columns) return [];
+  return parseStatementRows(parseCsv(text), sourceHint);
+}
+
+/** Parse worksheet or CSV cells without round-tripping multiline Excel cells through CSV. */
+export function parseStatementRows(rows: string[][], sourceHint?: string): ParsedTransaction[] {
   const out: ParsedTransaction[] = [];
-  for (const row of rows.slice(1)) {
+  let columns: Record<string, number> | null = null;
+  for (const row of rows) {
+    // Bank exports can have a statement title, blank rows and repeated headers.
+    const header = detectColumns(row);
+    if (header) { columns = header; continue; }
+    if (!columns) continue;
     const cell = (idx: number | undefined) => (idx !== undefined && idx >= 0 && idx < row.length ? row[idx] ?? "" : undefined);
     const tx = buildTransaction({
       dateRaw: cell(columns.date) ?? "",

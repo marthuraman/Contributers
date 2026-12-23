@@ -7,7 +7,7 @@ paise, with contributor names masked unless they consented. Raw bank statements 
 stored — only parsed, sanitized rows.
 
 - **Public ledger:** `/` (also reachable at `/fundraiser`)
-- **Leader dashboard:** `/fundraiser/admin`
+- **Leader dashboard:** `/fundraiser/admin` (open this URL directly; not linked from the public landing page)
 - **Full system documentation:** [docs/FUNDRAISER.md](docs/FUNDRAISER.md)
 
 ## How it works
@@ -78,6 +78,16 @@ For existing installations, also run the non-destructive upgrade
 It adds saved review/removal controls and contributor-recognition settings without overwriting current goals or transactions.
 After applying it, set the goal from Leader dashboard → Settings and save; the public landing page reads the persisted goal.
 Goals are stored as integer paise (₹30,000 = 3,000,000 paise).
+
+### Troubleshooting statement imports
+
+Navi Excel exports with Date, Transaction details, Account and Amount columns can be
+uploaded directly; multiline date/time and narration cells, title rows and separate
+summary worksheets are supported. The import error distinguishes an unreadable file
+from a failed database read/write. If it reports an incomplete schema, run both
+migrations above in order, including the review and recognition upgrade. If database
+access is denied, verify the production server-side environment variables and the
+migration's service-role grants. No statement is published automatically.
 
 The original migration creates `fundraiser_settings`, `contributions`, `import_batches` and
 `fundraiser_audit` with row-level security enabled and **no anon policies**: the server
@@ -154,7 +164,7 @@ tests/unit/                 Fundraiser parsing and ledger tests
    framework and `iad1` region).
 2. Add the environment variables above in **Production**: `FUNDRAISER_ADMIN_PASSWORD`,
    `FUNDRAISER_SESSION_SECRET`, and optionally the Supabase pairs.
-3. Run the Supabase migration if you use Supabase storage.
+3. Run both Supabase migrations in order for production storage.
 4. Deploy. After changing env vars, redeploy so functions pick up the new configuration.
 
 ### Review and recognition

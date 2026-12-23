@@ -7,6 +7,7 @@ export type ErrorCode =
   | "admin_sign_in_failed"
   | "admin_not_configured"
   | "upload_unreadable"
+  | "database_unavailable"
   | "internal";
 
 export interface ErrorResponse {

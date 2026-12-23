@@ -23,6 +23,7 @@ const RESPONSES: Record<ErrorCode, { status: number; message: string }> = {
     status: 422,
     message: "We couldn’t read any transactions from that file. Try the bank’s CSV or Excel export.",
   },
+  database_unavailable: { status: 503, message: "The statement could not be saved to the database. Check Supabase and retry." },
   internal: { status: 500, message: "Something broke on our side. Try again." },
 };
 

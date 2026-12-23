@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight, CalendarDays, HeartHandshake, ShieldCheck, UsersRound, Wallet } from "lucide-react";
+import { ArrowDown, CalendarDays, HeartHandshake, ShieldCheck, UsersRound, Wallet } from "lucide-react";
 import { ContributorRecognition } from "@/components/contributor-recognition";
 import { ContributionHistory } from "@/components/contribution-history";
 import { chartSeries, groupByDay, progress, todayTotalPaise, totals, topPublicContributors } from "@/lib/fundraiser/aggregate";
@@ -34,7 +34,6 @@ export default async function LedgerPage() {
           <span className="brand-icon"><HeartHandshake size={22} aria-hidden /></span>
           <span>Contributers<span className="brand-dot">.</span></span>
         </Link>
-        <Link href="/fundraiser/admin" className="ledger-nav-link">Leader dashboard <ArrowUpRight size={15} aria-hidden /></Link>
       </header>
 
       <section className="campaign-hero" aria-labelledby="campaign-title">

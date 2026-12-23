@@ -1,7 +1,6 @@
 import "server-only";
-import { PDFParse } from "pdf-parse";
 import * as XLSX from "xlsx";
-import { parseCsvStatement, parseLooseText } from "@/lib/fundraiser/parse";
+import { parseCsvStatement, parseLooseText, parseStatementRows } from "@/lib/fundraiser/parse";
 import type { ParsedTransaction } from "@/lib/fundraiser/types";
 
 /** Server-side extraction for CSV, Excel and text-layer PDFs. Scanned images go through client OCR. */
@@ -12,19 +11,28 @@ export async function extractTransactions(file: File): Promise<{ rows: ParsedTra
     return { kind: "csv", rows: parseCsvStatement(buffer.toString("utf8"), file.name) };
   }
   if (name.endsWith(".xlsx") || name.endsWith(".xls") || file.type.includes("spreadsheet") || file.type.includes("excel")) {
-    const workbook = XLSX.read(buffer, { type: "buffer" });
-    const sheet = workbook.Sheets[workbook.SheetNames[0] ?? ""];
-    if (!sheet) return { kind: "excel", rows: [] };
-    const csv = XLSX.utils.sheet_to_csv(sheet);
-    return { kind: "excel", rows: parseCsvStatement(csv, file.name) };
+    const workbook = XLSX.read(buffer, { type: "buffer", dateNF: "yyyy-mm-dd" });
+    const rows: ParsedTransaction[] = [];
+    for (const name of workbook.SheetNames) {
+      const sheet = workbook.Sheets[name];
+      if (!sheet) continue;
+      const cells = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: "", blankrows: false, dateNF: "yyyy-mm-dd" });
+      rows.push(...parseStatementRows(cells, file.name));
+    }
+    return { kind: "excel", rows };
   }
   if (name.endsWith(".pdf") || file.type === "application/pdf") {
+    // PDF.js has runtime-specific dependencies; never initialize it for CSV/Excel uploads.
+    const { PDFParse } = await import("pdf-parse");
     const parser = new PDFParse({ data: buffer });
-    const result = await parser.getText();
-    await parser.destroy().catch(() => undefined);
-    const text = result.text ?? "";
-    const rows = parseCsvStatement(text, file.name);
-    return { kind: "pdf", rows: rows.length ? rows : parseLooseText(text) };
+    try {
+      const result = await parser.getText();
+      const text = result.text ?? "";
+      const rows = parseCsvStatement(text, file.name);
+      return { kind: "pdf", rows: rows.length ? rows : parseLooseText(text) };
+    } finally {
+      await parser.destroy().catch(() => undefined);
+    }
   }
   throw new Error(`Unsupported file type: ${file.name}. Use CSV, Excel or PDF.`);
 }
