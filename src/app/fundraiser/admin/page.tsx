@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
+import { ArrowUpRight, HeartHandshake, LogOut, ShieldCheck, UploadCloud } from "lucide-react";
 import { contributors, possibleMatches, repeatContributors, totals } from "@/lib/fundraiser/aggregate";
 import { formatINR } from "@/lib/fundraiser/money";
 import { ocrImageToTransactions } from "@/lib/fundraiser/ocr";
@@ -15,6 +16,7 @@ type Tab = "import" | "ledger" | "contributors" | "audit" | "settings";
 
 export default function AdminPage() {
   const [actor, setActor] = useState<string | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [data, setData] = useState<AdminData | null>(null);
   const [password, setPassword] = useState("");
   const [email, setEmail] = useState("");
@@ -27,14 +29,22 @@ export default function AdminPage() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/fundraiser/admin/data");
-    if (res.ok) {
-      const next = await res.json() as AdminData;
-      setData(next); setActor(next.actor);
-      return next;
+    try {
+      const res = await fetch("/api/fundraiser/admin/data", { cache: "no-store" });
+      if (res.ok) {
+        const next = await res.json() as AdminData;
+        setData(next); setActor(next.actor);
+        return next;
+      }
+      setActor(null); setData(null);
+      if (res.status !== 401) setError("The dashboard couldn’t be loaded. Try signing in again.");
+      return null;
+    } catch {
+      setError("Couldn’t connect to the dashboard. Check your connection and try again.");
+      return null;
+    } finally {
+      setCheckingSession(false);
     }
-    setActor(null); setData(null);
-    return null;
   }, []);
 
   useEffect(() => { // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -113,23 +123,30 @@ export default function AdminPage() {
     if (res.ok) await load(); else setError("That change couldn’t be saved.");
   }
 
+  if (checkingSession) {
+    return <main className="mx-auto grid min-h-svh place-items-center px-5"><p className="text-muted" role="status">Checking your session…</p></main>;
+  }
+
   if (!actor) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-5">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Leader only</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Fundraiser dashboard</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted">Import a bank statement and the ledger updates itself. Sign in to continue.</p>
+      <main className="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center px-4 py-8">
+        <Link href="/" className="ledger-brand mb-5 self-start"><span className="brand-icon"><HeartHandshake size={22} aria-hidden /></span><span>Contributers<span className="brand-dot">.</span></span></Link>
+        <section className="rounded-2xl border border-line bg-field p-6 sm:p-8">
+        <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-accent"><ShieldCheck size={18} aria-hidden /> Leader access</div>
+        <h1 className="text-3xl font-bold tracking-tight">Fundraiser dashboard</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">Sign in to manage and verify contributions.</p>
         <form onSubmit={login} className="mt-8 space-y-3">
           <label className="block text-sm">Admin email <span className="text-muted">(Supabase Auth, if configured)</span>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" placeholder="you@example.org" />
+            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="username" className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" placeholder="you@example.org" />
           </label>
           <label className="block text-sm">Password
-            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required autoFocus className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" />
+            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required autoComplete="current-password" className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" />
           </label>
-          {error && <p role="alert" className="text-sm text-[#c2410c]">{error}</p>}
-          <button disabled={busy === "login"} className="w-full rounded-lg bg-[#c2410c] px-4 py-3 font-medium text-white disabled:opacity-50">{busy === "login" ? "Signing in…" : "Sign in"}</button>
+          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+          <button disabled={busy === "login"} className="w-full rounded-lg bg-ink px-4 py-3 font-medium text-canvas disabled:opacity-50">{busy === "login" ? "Signing in…" : "Sign in"}</button>
         </form>
-        <p className="mt-6 text-sm"><Link className="underline underline-offset-4" href="/">← View public ledger</Link></p>
+        <p className="mt-6 text-sm"><Link className="font-semibold text-accent underline underline-offset-4" href="/">← Back to public ledger</Link></p>
+        </section>
       </main>
     );
   }
@@ -140,54 +157,55 @@ export default function AdminPage() {
   const allContributors = data ? contributors(data.contributions) : [];
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl px-5 pb-24 pt-8 sm:px-8">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Leader dashboard · {data?.mode ?? "…"}</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Import once. Ledger updates itself.</h1>
-        </div>
-        <div className="flex gap-3 text-sm">
-          <Link className="underline underline-offset-4" href="/">Public ledger</Link>
-          <button className="underline underline-offset-4" onClick={async () => { await fetch("/api/fundraiser/admin/login", { method: "DELETE" }); setActor(null); setData(null); }}>Sign out ({actor})</button>
+    <main className="mx-auto min-h-svh w-full max-w-6xl px-4 pb-16 pt-4 sm:px-8">
+      <header className="ledger-nav flex-wrap">
+        <Link href="/" className="ledger-brand"><span className="brand-icon"><HeartHandshake size={22} aria-hidden /></span><span>Contributers<span className="brand-dot">.</span></span></Link>
+        <div className="flex items-center gap-3 sm:gap-5">
+          <Link className="ledger-nav-link" href="/">Public ledger <ArrowUpRight size={15} aria-hidden /></Link>
+          <button aria-label={`Sign out (${actor})`} title="Sign out" className="grid size-10 place-items-center rounded-lg border border-line bg-field text-muted hover:text-ink" onClick={async () => { await fetch("/api/fundraiser/admin/login", { method: "DELETE" }); setActor(null); setData(null); }}><LogOut size={17} aria-hidden /></button>
         </div>
       </header>
+      <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold tracking-tight">Leader dashboard</h1>
+        <span className="rounded-md bg-accent-soft px-3 py-1.5 text-sm font-semibold text-accent">{data?.mode === "supabase" ? "Supabase storage" : "Local storage"}</span>
+      </div>
 
       {t && (
-        <dl className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            ["Verified total", formatINR(t.totalPaise)],
-            ["Contributions", String(t.count)],
-            ["Unique contributors", String(t.uniqueContributors)],
-            ["Repeat contributors", String(repeatList.length)],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-xl border border-line p-4"><dt className="text-sm text-muted">{label}</dt><dd className="mt-1 text-2xl font-semibold">{value}</dd></div>
+            ["Verified total", formatINR(t.totalPaise), "bg-accent-soft text-accent"],
+            ["Contributions", String(t.count), "bg-peach text-peach-ink"],
+            ["Unique contributors", String(t.uniqueContributors), "bg-lilac text-lilac-ink"],
+            ["Repeat contributors", String(repeatList.length), "bg-yellow text-yellow-ink"],
+          ].map(([label, value, colors]) => (
+            <div key={label} className={`min-w-0 rounded-xl p-4 ${colors}`}><dt className="text-sm font-medium">{label}</dt><dd className="mt-1 break-words text-xl font-bold tracking-tight tabular-nums sm:text-2xl">{value}</dd></div>
           ))}
         </dl>
       )}
 
-      <nav className="mt-8 flex gap-1 border-b border-line" aria-label="Dashboard sections">
+      <nav className="mt-6 flex gap-1 overflow-x-auto rounded-xl border border-line bg-field p-1.5" aria-label="Dashboard sections">
         {(["import", "ledger", "contributors", "audit", "settings"] as Tab[]).map((name) => (
           <button key={name} onClick={() => setTab(name)} aria-pressed={tab === name}
-            className={`rounded-t-lg px-4 py-2.5 text-sm font-medium capitalize ${tab === name ? "border-b-2 border-[#c2410c] text-ink" : "text-muted"}`}>
+            className={`min-h-11 shrink-0 rounded-lg px-4 py-2.5 text-sm font-semibold capitalize sm:flex-1 ${tab === name ? "bg-accent-soft text-accent" : "text-muted hover:bg-canvas hover:text-ink"}`}>
             {name}{name === "ledger" && data ? ` (${data.contributions.length})` : ""}
           </button>
         ))}
       </nav>
 
-      {error && <p role="alert" className="mt-4 rounded-lg bg-[#c2410c]/10 px-4 py-3 text-sm text-[#c2410c]">{error}</p>}
+      {error && <p role="alert" className="mt-4 rounded-lg bg-peach px-4 py-3 text-sm text-danger">{error}</p>}
 
       {tab === "import" && (
         <section className="mt-8">
           <div
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)} onDrop={onDrop}
-            onClick={() => fileInput.current?.click()}
-            className={`cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition ${dragging ? "border-[#c2410c] bg-[#c2410c]/5" : "border-line"}`}
-            role="button" tabIndex={0} aria-label="Upload a bank statement"
+            className={`rounded-2xl border-2 border-dashed p-6 text-center transition sm:p-10 ${dragging ? "border-accent bg-accent-soft" : "border-edge bg-field"}`}
           >
-            <p className="text-lg font-semibold">Drop a bank statement here</p>
-            <p className="mt-1 text-sm text-muted">CSV · Excel · PDF with a text layer · scanned photo (OCR)</p>
-            <p className="mt-3 text-sm font-medium underline underline-offset-4">or click to choose a file</p>
+            <span className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent"><UploadCloud size={26} aria-hidden /></span>
+            <p className="text-xl font-bold">Import bank statement</p>
+            <p className="mt-2 text-sm text-muted">CSV, Excel, PDF or scanned photo</p>
+            <button type="button" disabled={busy === "upload" || busy === "ocr"} onClick={() => fileInput.current?.click()} className="mt-5 rounded-lg bg-ink px-5 py-3 font-semibold text-canvas disabled:opacity-50">Choose a file</button>
+            <p className="mt-2 text-xs text-muted">Or drag and drop here</p>
             <input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.pdf,.png,.jpg,.jpeg,.webp" className="hidden"
               onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (/\.(png|jpe?g|webp)$/i.test(f.name)) void ocrUpload(f); else void upload(f); }} />
             {busy === "upload" && <p className="mt-3 text-sm">Reading statement…</p>}
@@ -199,9 +217,9 @@ export default function AdminPage() {
             <div className="mt-8">
               <h2 className="text-lg font-semibold">Preview — {activeBatch.filename}</h2>
               <p className="mt-1 text-sm text-muted">Check each row. Credits become contributions; debits, self-transfers and recharges stay excluded. Nothing is public until you publish.</p>
-              <div className="mt-4 overflow-x-auto rounded-xl border border-line">
+              <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-field">
                 <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead className="bg-field text-muted"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Sender / narration</th><th className="px-3 py-2">Method</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Decision</th><th className="px-3 py-2">Show name publicly</th></tr></thead>
+                  <thead className="bg-accent-soft text-accent"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Sender / narration</th><th className="px-3 py-2">Method</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Decision</th><th className="px-3 py-2">Show name publicly</th></tr></thead>
                   <tbody>
                     {activeBatch.rows.map((r: ParsedTransaction) => (
                       <PreviewRow key={r.fingerprint} row={r} decision={decisions[r.fingerprint]} onChange={(d) => setDecisions((prev) => ({ ...prev, [r.fingerprint]: d }))} />
@@ -209,7 +227,7 @@ export default function AdminPage() {
                   </tbody>
                 </table>
               </div>
-              <button onClick={publish} disabled={busy === "publish"} className="mt-5 rounded-lg bg-[#c2410c] px-5 py-3 font-medium text-white disabled:opacity-50">
+              <button onClick={publish} disabled={busy === "publish"} className="mt-5 rounded-lg bg-ink px-5 py-3 font-medium text-canvas disabled:opacity-50">
                 {busy === "publish" ? "Publishing…" : "Publish selected to the public ledger"}
               </button>
             </div>
@@ -233,13 +251,13 @@ export default function AdminPage() {
             <a className="rounded-lg border border-line px-4 py-2 text-sm font-medium" href="/api/fundraiser/admin/export?format=pdf">Export PDF</a>
             <a className="rounded-lg border border-line px-4 py-2 text-sm font-medium" href="/api/fundraiser/admin/export?format=csv&scope=all">All rows (CSV)</a>
           </div>
-          <div className="mt-5 divide-y divide-line/60">
+          <div className="mt-5 divide-y divide-line/60 rounded-xl border border-line bg-field px-4">
             {data.contributions.length === 0 && <p className="py-6 text-muted">No contributions yet. Import a statement on the Import tab.</p>}
             {data.contributions.map((c) => (
               <div key={c.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
                 <span className="w-24 tabular-nums">{c.dateISO}</span>
                 <span className="min-w-44 flex-1">{c.senderName ?? "Anonymous (no name in narration)"}
-                  {c.reviewReasons.length > 0 && <span className="block text-xs text-[#c2410c]">{c.reviewReasons.join(" ")}</span>}
+                  {c.reviewReasons.length > 0 && <span className="block text-xs text-danger">{c.reviewReasons.join(" ")}</span>}
                 </span>
                 <span className="tabular-nums">{formatINR(c.amountPaise)}</span>
                 <select aria-label="Status" value={c.status} disabled={busy === c.id}
@@ -264,7 +282,7 @@ export default function AdminPage() {
           {repeatList.length === 0 && <p className="mt-4 text-muted">No repeat contributors yet.</p>}
           <div className="mt-4 space-y-2">
             {repeatList.map((c) => (
-              <div key={c.senderKey} className="flex flex-wrap justify-between gap-2 rounded-xl border border-line p-4 text-sm">
+              <div key={c.senderKey} className="flex flex-wrap justify-between gap-2 rounded-xl border border-line bg-field p-4 text-sm">
                 <span><strong>{c.displayName}</strong> · {c.count} gifts · {c.firstDateISO} → {c.lastDateISO}</span>
                 <strong>{formatINR(c.totalPaise)}</strong>
               </div>
@@ -318,7 +336,7 @@ function PreviewRow({ row, decision, onChange }: {
         <input aria-label="Sender name" value={d.senderName ?? ""} placeholder="No name extracted"
           onChange={(e) => onChange({ ...d, senderName: e.target.value || null })} className="w-48 rounded-md border border-line bg-field px-2 py-1" />
         {row.narrationSummary && <span className="block text-xs text-muted">{row.narrationSummary}</span>}
-        {row.reviewReasons.length > 0 && <span className="block text-xs text-[#c2410c]">{row.reviewReasons.join(" ")}</span>}
+        {row.reviewReasons.length > 0 && <span className="block text-xs text-danger">{row.reviewReasons.join(" ")}</span>}
       </td>
       <td className="px-3 py-2">{row.method}</td>
       <td className="px-3 py-2 tabular-nums">{formatINR(row.amountPaise)}</td>
@@ -346,12 +364,12 @@ function SettingsForm({ settings, onSaved }: { settings: FundraiserSettings; onS
     if (res.ok) { setSaved(true); await onSaved(); }
   }
   return (
-    <form onSubmit={save} className="mt-8 max-w-lg space-y-4">
+    <form onSubmit={save} className="mt-6 max-w-lg space-y-4 rounded-xl border border-line bg-field p-5 sm:p-6">
       <label className="block text-sm">Headline<input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" required /></label>
       <label className="block text-sm">Description<input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" /></label>
       <label className="block text-sm">Goal (₹)<input value={goal} onChange={(e) => setGoal(e.target.value)} type="number" min="1" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" required /></label>
-      <button className="rounded-lg bg-[#c2410c] px-5 py-3 font-medium text-white">Save settings</button>
-      {saved && <p className="text-sm text-[#15803d]">Saved.</p>}
+      <button className="rounded-lg bg-ink px-5 py-3 font-medium text-canvas">Save settings</button>
+      {saved && <p className="text-sm text-accent">Saved.</p>}
     </form>
   );
 }

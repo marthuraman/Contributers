@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatINR, parseAmountToPaise } from "@/lib/fundraiser/money";
 import {
   buildTransaction, maskName, normalizeSenderKey, parseCsvStatement, parseDateTime, parseLooseText, publicDisplayName,
 } from "@/lib/fundraiser/parse";
-import { contributors, groupByDay, progress, repeatContributors, totals } from "@/lib/fundraiser/aggregate";
+import { chartSeries, contributors, groupByDay, progress, repeatContributors, totals } from "@/lib/fundraiser/aggregate";
 import type { Contribution } from "@/lib/fundraiser/types";
 
 const fixture = readFileSync(new URL("../fixtures/navi-sample.csv", import.meta.url), "utf8");
@@ -95,5 +95,17 @@ describe("ledger aggregation", () => {
   });
   it("normalizes keys so 'Ramesh  Patel' matches 'RAMESH PATEL'", () => {
     expect(normalizeSenderKey("Ramesh  Patel")).toBe(normalizeSenderKey("RAMESH PATEL"));
+  });
+});
+
+describe("daily chart", () => {
+  it("ends on the Indian calendar day, even before midnight UTC", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-22T20:00:00Z"));
+      expect(chartSeries([], 2).map((point) => point.dateISO)).toEqual(["2026-12-22", "2026-12-23"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

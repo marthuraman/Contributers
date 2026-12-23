@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   description: "Transparent day-by-day contribution ledger, verified against imported bank statements.",
 };
 
-const THEME_COLORS = { light: "#f1f1f1", dark: "#121212" };
+const THEME_COLORS = { light: "#f8f5ee", dark: "#141e1b" };
 
 export async function generateViewport(): Promise<Viewport> {
   const theme = await savedTheme();

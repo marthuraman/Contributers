@@ -1,28 +1,30 @@
 @import "tailwindcss";
 
-/*
- * Neutral greys only: the ledger's orange accents are the one thing on the page with
- * colour, so nothing competes with the numbers themselves.
- */
 :root {
   color-scheme: light dark;
-
-  --canvas: light-dark(oklch(0.96 0 0), oklch(0.18 0 0));
-  --field: light-dark(oklch(1 0 0), oklch(0.235 0 0));
-  --ink: light-dark(oklch(0.2 0 0), oklch(0.96 0 0));
-  --muted: light-dark(oklch(0.46 0 0), oklch(0.73 0 0));
-  --line: light-dark(oklch(0.86 0 0), oklch(0.32 0 0));
-  --edge: light-dark(oklch(0.6 0 0), oklch(0.56 0 0));
-  --danger: light-dark(oklch(0.5 0.19 27), oklch(0.76 0.14 25));
+  --canvas: light-dark(#f8f5ee, #141e1b);
+  --field: light-dark(#fffdf8, #1e2b27);
+  --ink: light-dark(#1c3029, #f4f4e8);
+  --muted: light-dark(#52645d, #aebfb7);
+  --line: light-dark(#e2e5da, #34473f);
+  --edge: light-dark(#819389, #6e887a);
+  --danger: light-dark(#a33b32, #ffada2);
+  --accent: light-dark(#1e6551, #8ad5b0);
+  --accent-soft: light-dark(#e7f0e5, #263d32);
+  --peach: light-dark(#fae6db, #4a302a);
+  --peach-ink: light-dark(#a04430, #ffc3ad);
+  --lilac: light-dark(#eee7fa, #352d4a);
+  --lilac-ink: light-dark(#61508e, #d5c6ff);
+  --yellow: light-dark(#fbefcb, #403a22);
+  --yellow-ink: light-dark(#745914, #f5da87);
+  --hero: #174e3d;
+  --hero-ink: #fffdf1;
+  --hero-muted: #d2e8d6;
+  --hero-highlight: #f6d86f;
 }
 
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 @theme inline {
   --font-sans: var(--font-funnel), ui-sans-serif, system-ui, sans-serif;
@@ -33,45 +35,166 @@
   --color-line: var(--line);
   --color-edge: var(--edge);
   --color-danger: var(--danger);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-peach: var(--peach);
+  --color-peach-ink: var(--peach-ink);
+  --color-lilac: var(--lilac);
+  --color-lilac-ink: var(--lilac-ink);
+  --color-yellow: var(--yellow);
+  --color-yellow-ink: var(--yellow-ink);
   --animate-appear: appear 240ms ease-out;
-
-  @keyframes appear {
-    from {
-      opacity: 0;
-    }
-  }
+  @keyframes appear { from { opacity: 0; } }
 }
 
 @layer base {
-  html {
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  body {
-    background: var(--canvas);
-    color: var(--ink);
-  }
-
-  button {
-    cursor: pointer;
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--ink);
-    outline-offset: 2px;
-  }
-
+  html { -webkit-tap-highlight-color: transparent; scroll-behavior: smooth; }
+  body { background: var(--canvas); color: var(--ink); }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   @media (prefers-reduced-motion: reduce) {
-    *,
-    ::before,
-    ::after {
-      animation-duration: 1ms !important;
-      transition-duration: 1ms !important;
-    }
-
-    /* A spinner that can't spin still has to read as "working". */
-    .animate-spin {
-      animation: none !important;
-    }
+    html { scroll-behavior: auto; }
+    *, ::before, ::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+    .animate-spin { animation: none !important; }
   }
+}
+
+.ledger-shell { max-width: 1120px; margin: auto; padding: 0 24px 48px; }
+.ledger-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.ledger-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.35rem; letter-spacing: -.045em; }
+.brand-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; color: var(--hero-ink); background: var(--hero); flex-shrink: 0; }
+.brand-dot { color: var(--peach-ink); }
+.ledger-nav-link { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: .875rem; font-weight: 600; padding: 10px 0; white-space: nowrap; }
+.ledger-nav-link:hover { color: var(--accent); }
+
+.campaign-hero { display: grid; grid-template-columns: 1fr minmax(0, .95fr); gap: clamp(24px, 6vw, 76px); align-items: center; margin-top: 38px; }
+.campaign-intro { min-width: 0; padding-block: 12px; }
+.verification-label { display: flex; align-items: center; gap: 7px; color: var(--accent); font-size: .88rem; font-weight: 700; margin-bottom: 18px; }
+.campaign-intro h1 { font-size: clamp(2.6rem, 5.5vw, 4.9rem); line-height: .98; font-weight: 760; letter-spacing: -.065em; overflow-wrap: anywhere; max-width: 16ch; }
+.campaign-description { color: var(--muted); font-size: clamp(1rem, 2vw, 1.15rem); line-height: 1.6; max-width: 42ch; margin-top: 20px; overflow-wrap: anywhere; }
+.ledger-primary-link { display: inline-flex; gap: 9px; align-items: center; background: var(--ink); color: var(--canvas); border-radius: 11px; padding: 13px 19px; font-size: .92rem; font-weight: 700; margin-top: 24px; transition: opacity .15s; }
+.ledger-primary-link:hover { opacity: .84; }
+
+.funding-panel { position: relative; isolation: isolate; overflow: hidden; border-radius: 24px; padding: clamp(22px, 3.6vw, 38px); background: var(--hero); color: var(--hero-ink); }
+.funding-panel::before { content: ""; pointer-events: none; position: absolute; z-index: -1; width: 230px; height: 230px; border: 1px solid #c2e4c52c; border-radius: 50%; right: -96px; top: -112px; box-shadow: 0 0 0 24px #c2e4c50c, 0 0 0 50px #c2e4c50c; }
+.funding-panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; color: var(--hero-muted); font-weight: 600; font-size: .94rem; }
+.funding-percent { background: var(--hero-highlight); color: #3b361a; padding: 6px 10px; border-radius: 7px; font-weight: 750; font-size: .78rem; }
+.funding-amount { font-size: clamp(2.3rem, 5.2vw, 4.2rem); line-height: 1.07; font-weight: 780; letter-spacing: -.055em; font-variant-numeric: tabular-nums; margin-top: 25px; overflow-wrap: anywhere; }
+.funding-goal { font-size: .94rem; color: var(--hero-muted); margin-top: 6px; }
+.funding-progress { display: block; appearance: none; width: 100%; height: 15px; margin: 26px 0 22px; border: 0; border-radius: 99px; overflow: hidden; background: #ffffff26; color: var(--hero-highlight); }
+.funding-progress::-webkit-progress-bar { background: #ffffff26; border-radius: 99px; }
+.funding-progress::-webkit-progress-value { background: var(--hero-highlight); border-radius: 99px; }
+.funding-progress::-moz-progress-bar { background: var(--hero-highlight); border-radius: 99px; }
+.funding-bottom { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; border-top: 1px solid #ffffff28; padding-top: 19px; }
+.funding-bottom > div:first-child { display: grid; gap: 4px; min-width: 0; }
+.funding-bottom span { color: var(--hero-muted); font-size: .82rem; }
+.funding-bottom strong { font-size: 1.35rem; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.funding-status { display: flex; align-items: center; gap: 7px; color: var(--hero-muted); font-size: .82rem; }
+
+.ledger-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 24px 0 34px; }
+.ledger-metric { display: flex; align-items: center; gap: 15px; min-width: 0; border-radius: 15px; padding: 22px 18px; }
+.ledger-metric > div:last-child { min-width: 0; }
+.metric-peach { background: var(--peach); color: var(--peach-ink); }
+.metric-lilac { background: var(--lilac); color: var(--lilac-ink); }
+.metric-yellow { background: var(--yellow); color: var(--yellow-ink); }
+.metric-icon { width: 44px; height: 44px; flex-shrink: 0; border-radius: 12px; display: grid; place-items: center; border: 1px solid currentColor; }
+.ledger-metric dt { font-size: .83rem; font-weight: 600; line-height: 1.25; }
+.ledger-metric dd { font-size: clamp(1.25rem, 2.4vw, 1.9rem); font-weight: 780; letter-spacing: -.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.2; margin-top: 4px; }
+
+.daily-section { background: var(--field); border: 1px solid var(--line); border-radius: 20px; padding: 26px; }
+.ledger-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ledger-section-heading h2 { font-weight: 750; font-size: clamp(1.35rem, 3vw, 1.9rem); letter-spacing: -.045em; line-height: 1.15; }
+.ledger-section-heading p { color: var(--muted); font-size: .87rem; margin-top: 6px; line-height: 1.45; }
+.section-icon, .day-icon { display: grid; place-items: center; flex-shrink: 0; color: var(--accent); background: var(--accent-soft); border-radius: 10px; width: 42px; height: 42px; }
+.daily-chart { direction: rtl; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(64px, 1fr); overflow-x: auto; gap: 9px; padding: 23px 0 12px; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+.daily-column { direction: ltr; display: grid; grid-template-rows: minmax(27px,auto) 104px auto; align-items: end; justify-items: center; gap: 10px; min-width: 0; }
+.daily-value { text-align: center; font-size: .75rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.daily-bar { appearance: none; writing-mode: vertical-lr; direction: rtl; display: block; width: 32px; height: 104px; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent); overflow: hidden; }
+.daily-bar::-webkit-progress-bar { background: var(--accent-soft); border-radius: 6px; }
+.daily-bar::-webkit-progress-value { background: var(--accent); border-radius: 6px; }
+.daily-bar::-moz-progress-bar { background: var(--accent); border-radius: 6px; }
+.daily-date { font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.chart-hint { display: none; color: var(--muted); font-size: .75rem; margin-top: 4px; }
+@media (max-width: 1080px) { .chart-hint { display: block; } }
+.chart-empty { min-height: 120px; margin-top: 18px; display: grid; place-content: center; justify-items: center; gap: 8px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-size: .875rem; }
+.chart-empty-mark { display: grid; place-items: center; width: 42px; height: 42px; }
+
+.history-section { margin-top: 39px; scroll-margin-top: 20px; }
+.history-heading { align-items: center; margin-bottom: 18px; }
+.history-count { color: var(--muted); font-size: .83rem; font-weight: 600; text-align: right; flex-shrink: 0; }
+.history-toolbar { display: flex; align-items: center; gap: 12px; justify-content: space-between; margin-bottom: 18px; }
+.history-search { display: flex; align-items: center; color: var(--muted); gap: 10px; width: min(100%, 420px); padding: 11px 13px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); }
+.history-search:focus-within { border-color: var(--accent); }
+.history-search input { flex: 1; min-width: 0; outline: none; color: var(--ink); font-size: .9rem; }
+.history-search input:focus-visible { outline: none; }
+.history-search input::-webkit-search-cancel-button { display: none; }
+.history-search button { display: grid; place-items: center; padding: 3px; border-radius: 5px; }
+.history-results { color: var(--muted); font-size: .83rem; flex-shrink: 0; }
+.history-list { display: grid; gap: 16px; }
+.ledger-day { border: 1px solid var(--line); border-radius: 16px; background: var(--field); overflow: hidden; }
+.ledger-day-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--accent-soft); padding: 15px 20px; }
+.day-label { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.day-label h3 { font-weight: 730; font-size: .95rem; line-height: 1.25; }
+.day-label p, .day-total span { font-size: .76rem; color: var(--muted); margin-top: 3px; }
+.day-icon { width: 38px; height: 38px; background: var(--field); }
+.day-total { text-align: right; flex-shrink: 0; max-width: 46%; }
+.day-total span { display: block; }
+.day-total strong { color: var(--accent); font-size: 1.13rem; font-weight: 780; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.day-rows { padding: 0 20px; }
+.ledger-row { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.ledger-row:last-child { border-bottom: none; }
+.donor-icon { width: 36px; height: 36px; flex-shrink: 0; display: grid; place-items: center; background: var(--lilac); color: var(--lilac-ink); border-radius: 50%; font-weight: 750; }
+.donor-details { flex: 1; min-width: 0; }
+.donor-name { font-weight: 650; font-size: .96rem; overflow-wrap: anywhere; }
+.donor-method { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .76rem; color: var(--muted); margin-top: 3px; }
+.repeat-label { background: var(--yellow); color: var(--yellow-ink); border-radius: 5px; padding: 2px 6px; font-weight: 650; }
+.donor-amount { color: var(--accent); font-size: .97rem; font-weight: 750; font-variant-numeric: tabular-nums; max-width: 43%; overflow-wrap: anywhere; text-align: right; }
+.ledger-empty { display: grid; justify-items: center; text-align: center; padding: 36px 20px; background: var(--field); border: 1px solid var(--line); border-radius: 16px; color: var(--accent); }
+.empty-icon { background: var(--peach); color: var(--peach-ink); border-radius: 17px; width: 60px; height: 60px; display: grid; place-items: center; }
+.ledger-empty h3 { color: var(--ink); font-weight: 730; font-size: 1.13rem; margin-top: 14px; }
+.ledger-empty p { color: var(--muted); font-size: .9rem; line-height: 1.5; max-width: 37ch; margin-top: 7px; }
+.clear-filter { text-decoration: underline; text-underline-offset: 4px; font-weight: 600; margin-top: 14px; }
+.ledger-footer { display: flex; align-items: flex-start; gap: 12px; border-top: 1px solid var(--line); padding: 25px 0 0; margin-top: 38px; color: var(--muted); font-size: .83rem; line-height: 1.6; }
+.footer-shield { width: 42px; height: 42px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.footer-title { color: var(--ink); font-weight: 700; font-size: .95rem; margin-bottom: 5px; }
+.verified-date { margin-top: 8px; }
+
+@media (max-width: 700px) {
+  .ledger-shell { padding: 0 16px 32px; }
+  .ledger-nav { padding: 13px 0; }
+  .brand-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .ledger-brand { font-size: 1.2rem; gap: 7px; }
+  .ledger-nav-link { font-size: .79rem; }
+  .campaign-hero { grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 22px; }
+  .campaign-intro { padding-block: 3px; }
+  .campaign-intro h1 { font-size: clamp(2.45rem, 10vw, 3.8rem); line-height: 1.02; }
+  .verification-label { margin-bottom: 12px; font-size: .8rem; }
+  .campaign-description { margin-top: 13px; font-size: .96rem; }
+  .ledger-primary-link { margin-top: 16px; padding: 10px 14px; }
+  .funding-panel { border-radius: 19px; padding: 22px; }
+  .funding-amount { margin-top: 17px; font-size: clamp(2.5rem, 11vw, 3.7rem); }
+  .funding-progress { margin: 20px 0 16px; }
+  .ledger-metrics { gap: 8px; margin: 13px 0 23px; }
+  .ledger-metric { padding: 12px 10px; border-radius: 12px; align-items: start; flex-direction: column; gap: 10px; }
+  .metric-icon { width: 31px; height: 31px; border-radius: 8px; }
+  .metric-icon svg { width: 16px; height: 16px; }
+  .ledger-metric dt { font-size: .72rem; }
+  .ledger-metric dd { font-size: clamp(1rem, 4vw, 1.45rem); }
+  .daily-section { padding: 17px; border-radius: 15px; }
+  .daily-chart { grid-auto-columns: 70px; }
+  .history-section { margin-top: 28px; }
+  .history-heading { align-items: start; }
+  .history-count { font-size: .72rem; max-width: 38%; flex-shrink: 1; }
+  .history-toolbar { flex-wrap: wrap; gap: 8px; }
+  .history-search { width: 100%; }
+  .history-results { padding-left: 2px; }
+  .ledger-day-header { padding: 13px 11px; }
+  .day-label { gap: 7px; }
+  .day-icon { width: 32px; height: 32px; }
+  .day-rows { padding: 0 12px; }
+  .ledger-row { gap: 9px; }
+  .donor-icon { width: 31px; height: 31px; }
+  .donor-amount { font-size: .93rem; }
+  .ledger-footer { margin-top: 28px; }
 }

@@ -109,10 +109,11 @@ export function chartSeries(all: Contribution[], days = 14) {
   const groups = groupByDay(all);
   const byDate = new Map(groups.map((g) => [g.dateISO, g.totalPaise]));
   const out: Array<{ dateISO: string; totalPaise: number }> = [];
-  const today = new Date();
+  const today = new Date(`${istTodayISO()}T12:00:00Z`);
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const d = new Date(today);
+    d.setUTCDate(d.getUTCDate() - i);
+    const iso = d.toISOString().slice(0, 10);
     out.push({ dateISO: iso, totalPaise: byDate.get(iso) ?? 0 });
   }
   // If the data is older than the window (e.g. a December statement viewed later),

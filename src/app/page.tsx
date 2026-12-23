@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowDown, ArrowUpRight, CalendarDays, HeartHandshake, ShieldCheck, UsersRound, Wallet } from "lucide-react";
+import { ContributionHistory } from "@/components/contribution-history";
 import { chartSeries, groupByDay, progress, todayTotalPaise, totals } from "@/lib/fundraiser/aggregate";
-import { formatINR, formatRupeesShort } from "@/lib/fundraiser/money";
+import { formatINR } from "@/lib/fundraiser/money";
 import { getStore } from "@/server/fundraiser/store";
 
 export const dynamic = "force-dynamic";
@@ -10,95 +12,93 @@ export const metadata: Metadata = {
   description: "Transparent day-by-day contribution ledger, verified against imported bank statements.",
 };
 
+const shortDate = (dateISO: string) =>
+  new Date(`${dateISO}T12:00:00Z`).toLocaleDateString("en-IN", {
+    day: "numeric", month: "short", timeZone: "Asia/Kolkata",
+  });
+
 export default async function LedgerPage() {
-  const store = getStore();
-  const data = await store.load();
+  const data = await getStore().load();
   const t = totals(data.contributions);
   const { pct, remainingPaise } = progress(data.settings, t.totalPaise);
   const days = groupByDay(data.contributions);
   const chart = chartSeries(data.contributions);
   const maxChart = Math.max(1, ...chart.map((p) => p.totalPaise));
+  const today = todayTotalPaise(data.contributions);
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-3xl px-5 pb-24 pt-10 sm:px-8">
-      <header className="flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Fundraiser · Transparency Ledger</p>
-        <Link href="/fundraiser/admin" className="text-xs font-medium underline underline-offset-4">Leader dashboard →</Link>
+    <main className="ledger-shell">
+      <header className="ledger-nav">
+        <Link href="/" className="ledger-brand" aria-label="Fundraiser home">
+          <span className="brand-icon"><HeartHandshake size={22} aria-hidden /></span>
+          <span>Contributers<span className="brand-dot">.</span></span>
+        </Link>
+        <Link href="/fundraiser/admin" className="ledger-nav-link">Leader dashboard <ArrowUpRight size={15} aria-hidden /></Link>
       </header>
 
-      <h1 className="mt-8 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">{data.settings.title}</h1>
-      <p className="mt-3 max-w-xl text-base leading-relaxed text-muted">{data.settings.subtitle}</p>
-
-      <section className="mt-10 border-y border-line py-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Total funds raised · verified only</p>
-        <p className="mt-2 text-5xl font-semibold tracking-tight sm:text-6xl">{formatINR(t.totalPaise)}</p>
-        <div className="mt-6 h-2 overflow-hidden rounded-full bg-line/60" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-[#c2410c] transition-all" style={{ width: `${pct}%` }} />
+      <section className="campaign-hero" aria-labelledby="campaign-title">
+        <div className="campaign-intro">
+          <div className="verification-label"><ShieldCheck size={17} aria-hidden /> Bank-verified contributions</div>
+          <h1 id="campaign-title">{data.settings.title}</h1>
+          {data.settings.subtitle && <p className="campaign-description">{data.settings.subtitle}</p>}
+          <a href="#contributions" className="ledger-primary-link">View contributions <ArrowDown size={17} aria-hidden /></a>
         </div>
-        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-          <span><strong>{Math.round(pct * 10) / 10}%</strong> raised</span>
-          <span>Goal: <strong>{formatINR(data.settings.goalPaise)}</strong></span>
-          <span>Remaining: <strong>{formatINR(remainingPaise)}</strong></span>
+        <div className="funding-panel">
+          <div className="funding-panel-heading"><span>Amount raised</span><span className="funding-percent">{Math.round(pct * 10) / 10}% of goal</span></div>
+          <p className="funding-amount">{formatINR(t.totalPaise)}</p>
+          <p className="funding-goal">of {formatINR(data.settings.goalPaise)} goal</p>
+          <progress className="funding-progress" value={pct} max={100} aria-label="Fundraising goal progress" />
+          <div className="funding-bottom">
+            <div><span>Remaining</span><strong>{formatINR(remainingPaise)}</strong></div>
+            <div className="funding-status"><ShieldCheck size={19} aria-hidden /> Verified total</div>
+          </div>
         </div>
-        <dl className="mt-8 grid grid-cols-3 gap-4 border-t border-line pt-6 text-sm">
-          <div><dt className="text-muted">Unique contributors</dt><dd className="mt-1 text-xl font-semibold">{t.uniqueContributors}</dd></div>
-          <div><dt className="text-muted">Contributions</dt><dd className="mt-1 text-xl font-semibold">{t.count}</dd></div>
-          <div><dt className="text-muted">Today</dt><dd className="mt-1 text-xl font-semibold">{formatINR(todayTotalPaise(data.contributions))}</dd></div>
-        </dl>
-        {data.settings.lastVerifiedAt && (
-          <p className="mt-6 text-sm text-muted">Last verified update · {new Date(data.settings.lastVerifiedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} · Storage: {store.mode}</p>
-        )}
       </section>
 
-      {chart.length > 0 && (
-        <section className="mt-12">
-          <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">Daily fundraising</h2>
-          <div className="mt-4 flex h-36 items-end gap-1.5 sm:gap-2" aria-hidden>
-            {chart.map((p) => (
-              <div key={p.dateISO} title={`${p.dateISO}: ${formatINR(p.totalPaise)}`} className="group flex flex-1 flex-col items-center gap-2">
-                <span className="text-[11px] text-muted opacity-0 transition group-hover:opacity-100">{formatRupeesShort(p.totalPaise)}</span>
-                <div className="w-full rounded-t-sm bg-[#c2410c]/85" style={{ height: `${Math.max(2, (p.totalPaise / maxChart) * 110)}px` }} />
+      <dl className="ledger-metrics">
+        <div className="ledger-metric metric-peach"><div className="metric-icon"><UsersRound size={20} aria-hidden /></div><div><dt>Contributors</dt><dd>{t.uniqueContributors.toLocaleString("en-IN")}</dd></div></div>
+        <div className="ledger-metric metric-lilac"><div className="metric-icon"><HeartHandshake size={20} aria-hidden /></div><div><dt>Contributions</dt><dd>{t.count.toLocaleString("en-IN")}</dd></div></div>
+        <div className="ledger-metric metric-yellow"><div className="metric-icon"><Wallet size={20} aria-hidden /></div><div><dt>Raised today</dt><dd>{formatINR(today)}</dd></div></div>
+      </dl>
+
+      <section className="daily-section" aria-labelledby="daily-title">
+        <div className="ledger-section-heading">
+          <div>
+            <h2 id="daily-title">Daily fundraising</h2>
+            <p>{days.length > 0 && chart[0] && chart.at(-1) ? `${shortDate(chart[0].dateISO)} – ${shortDate(chart.at(-1)!.dateISO)}` : "Your verified daily totals will appear here."}</p>
+          </div>
+          <span className="section-icon"><CalendarDays size={20} aria-hidden /></span>
+        </div>
+        {days.length > 0 ? (
+          <div>
+          <div className="daily-chart" aria-label="Daily contribution totals, starting from the latest day" tabIndex={0}>
+            {[...chart].reverse().map((point) => (
+              <div key={point.dateISO} className="daily-column">
+                <span className="daily-value">{formatINR(point.totalPaise)}</span>
+                <progress className="daily-bar" max={maxChart} value={point.totalPaise} aria-label={`${shortDate(point.dateISO)}: ${formatINR(point.totalPaise)}`} />
+                <span className="daily-date">{shortDate(point.dateISO)}</span>
               </div>
             ))}
           </div>
-          <p className="mt-2 text-xs text-muted">Each bar is one day. Hover for the amount — the full day-by-day list follows.</p>
-        </section>
-      )}
-
-      <section className="mt-12">
-        <h2 className="text-lg font-semibold">Day-by-day contribution history</h2>
-        {days.length === 0 ? (
-          <p className="mt-4 rounded-xl border border-dashed border-line p-6 text-muted">
-            No verified contributions yet. When the leader imports a bank statement and verifies it, every contribution — down to ₹0.50 — will appear here.
-          </p>
+          <p className="chart-hint">Scroll for earlier days</p>
+          </div>
         ) : (
-          <div className="mt-6 space-y-10">
-            {days.map((day) => (
-              <div key={day.dateISO}>
-                <div className="flex items-baseline justify-between border-b border-line pb-2">
-                  <h3 className="font-semibold">{new Date(`${day.dateISO}T12:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "long", year: "numeric" })}</h3>
-                  <p className="text-sm"><strong>{formatINR(day.totalPaise)}</strong> · {day.count} {day.count === 1 ? "contribution" : "contributions"}</p>
-                </div>
-                <ul>
-                  {day.contributions.map((c) => (
-                    <li key={c.id} className="flex items-baseline justify-between gap-4 border-b border-line/60 py-3">
-                      <span>
-                        {c.displayName}
-                        {c.isRepeat && <span className="ml-2 rounded-full bg-[#c2410c]/10 px-2 py-0.5 text-[11px] font-medium text-[#c2410c]">Repeat contributor</span>}
-                        <span className="block text-xs text-muted">{c.method}{c.time ? ` · ${c.time}` : ""}</span>
-                      </span>
-                      <span className="font-medium tabular-nums">{formatINR(c.amountPaise)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+          <div className="chart-empty">
+            <span className="chart-empty-mark"><Wallet size={26} aria-hidden /></span>
+            <p>No verified funds to chart yet.</p>
           </div>
         )}
       </section>
 
-      <footer className="mt-16 border-t border-line pt-6 text-sm leading-relaxed text-muted">
-        <p>Verified against imported bank transactions. Names are shown only with the contributor&apos;s consent — otherwise a masked name or “Anonymous Contributor”. Original bank statements, account numbers, UPI IDs and transaction references are never published.</p>
+      <ContributionHistory days={days} />
+
+      <footer className="ledger-footer">
+        <span className="footer-shield"><ShieldCheck size={22} aria-hidden /></span>
+        <div>
+          <p className="footer-title">Transparency &amp; privacy</p>
+          <p>Contributions are checked against imported bank transactions. Names are displayed only with consent; otherwise they are masked or anonymous. Bank statements, account numbers, UPI IDs and transaction references are never published.</p>
+          {data.settings.lastVerifiedAt && <p className="verified-date">Last verified: {new Date(data.settings.lastVerifiedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })} IST</p>}
+        </div>
       </footer>
     </main>
   );
