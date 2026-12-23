@@ -1,0 +1,40 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { parseJson, route } from "@/server/http";
+import { ApiError } from "@/server/errors";
+import { normalizeSenderKey } from "@/lib/fundraiser/parse";
+import { currentAdmin } from "@/server/fundraiser/auth";
+import { getStore } from "@/server/fundraiser/store";
+
+const bodySchema = z.object({
+  status: z.enum(["verified", "pending", "excluded", "refund"]).optional(),
+  consent: z.boolean().optional(),
+  senderName: z.string().max(120).nullable().optional(),
+});
+
+const patch = async (request: NextRequest, id: string) => {
+  const actor = await currentAdmin();
+  if (!actor) throw new ApiError("admin_sign_in_required");
+  const parsed = bodySchema.safeParse(parseJson(await request.text()));
+  if (!parsed.success || Object.keys(parsed.data).length === 0) throw new ApiError("invalid_request");
+  const store = getStore();
+  const data = await store.load();
+  const contribution = data.contributions.find((c) => c.id === id);
+  if (!contribution) throw new ApiError("invalid_request", { message: "That contribution is not in the ledger." });
+  const before = `${contribution.status} · ${contribution.senderName ?? "Anonymous"} · consent=${contribution.consent}`;
+  if (parsed.data.status) contribution.status = parsed.data.status;
+  if (parsed.data.consent !== undefined) contribution.consent = parsed.data.consent;
+  if (parsed.data.senderName !== undefined) {
+    contribution.senderName = parsed.data.senderName;
+    contribution.senderKey = parsed.data.senderName ? normalizeSenderKey(parsed.data.senderName) : null;
+    contribution.reviewReasons = contribution.reviewReasons.filter((r) => !r.includes("No sender name"));
+  }
+  contribution.updatedAt = new Date().toISOString();
+  if (contribution.status === "verified") data.settings.lastVerifiedAt = new Date().toISOString();
+  await store.save(data);
+  await store.audit(actor, "contribution.updated", `${before} → ${contribution.status} · ${contribution.senderName ?? "Anonymous"} · consent=${contribution.consent}`, id);
+  return NextResponse.json({ ok: true, contribution });
+};
+
+export const PATCH = (request: NextRequest, { params }: { params: Promise<{ id: string }> }) =>
+  route(async (req) => patch(req, (await params).id))(request);
