@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+/*
+ * Neutral greys only: the ledger's orange accents are the one thing on the page with
+ * colour, so nothing competes with the numbers themselves.
+ */
+:root {
+  color-scheme: light dark;
+
+  --canvas: light-dark(oklch(0.96 0 0), oklch(0.18 0 0));
+  --field: light-dark(oklch(1 0 0), oklch(0.235 0 0));
+  --ink: light-dark(oklch(0.2 0 0), oklch(0.96 0 0));
+  --muted: light-dark(oklch(0.46 0 0), oklch(0.73 0 0));
+  --line: light-dark(oklch(0.86 0 0), oklch(0.32 0 0));
+  --edge: light-dark(oklch(0.6 0 0), oklch(0.56 0 0));
+  --danger: light-dark(oklch(0.5 0.19 27), oklch(0.76 0.14 25));
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--font-funnel), ui-sans-serif, system-ui, sans-serif;
+  --color-canvas: var(--canvas);
+  --color-field: var(--field);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-danger: var(--danger);
+  --animate-appear: appear 240ms ease-out;
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 1ms !important;
+      transition-duration: 1ms !important;
+    }
+
+    /* A spinner that can't spin still has to read as "working". */
+    .animate-spin {
+      animation: none !important;
+    }
+  }
+}

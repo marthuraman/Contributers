@@ -1,1 +1,152 @@
-# Contributers
+# Contributers — Fundraiser Transparency System
+
+A Next.js app that runs a **transparent fundraiser ledger**: a leader imports bank
+statements, reviews every parsed transaction, and publishes verified contributions to a
+public, day-by-day ledger. The public page shows verified contributions only, in integer
+paise, with contributor names masked unless they consented. Raw bank statements are never
+stored — only parsed, sanitized rows.
+
+- **Public ledger:** `/` (also reachable at `/fundraiser`)
+- **Leader dashboard:** `/fundraiser/admin`
+- **Full system documentation:** [docs/FUNDRAISER.md](docs/FUNDRAISER.md)
+
+## How it works
+
+1. The leader drags in a bank statement — CSV, Excel, text-layer PDF, or a scanned photo
+   (OCR runs in the browser via tesseract.js).
+2. The server parses it (Navi export format first; generic banks with separate
+   Credit/Debit columns too). Only credits become contribution candidates; debits,
+   self-transfers and recharges are excluded. Sender names are taken only from the
+   narration — never invented — and rows without a name are flagged for review.
+3. The leader previews every row, ticks "show name publicly" only with consent, and
+   publishes. Publishing de-duplicates by transaction-ID hash, so overlapping statements
+   are never double-counted.
+4. The public API serves **verified contributions only**, with names masked
+   (`A•••• S••••`) or shown as "Anonymous Contributor" when there is no consent.
+
+## Requirements
+
+- Node.js `^22.18.0 || ^24.0.0`
+- npm
+- Optional: a Supabase project for production persistence and/or Supabase Auth for
+  admin sign-in. Without Supabase the app runs in **local fallback mode** against a
+  git-ignored `data/fundraiser-store.json` file.
+
+## Local setup
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Copy the example environment file:
+
+```bash
+cp .env.example .env.local
+```
+
+Configure admin sign-in (pick one mode):
+
+- **Password mode (default):** set `FUNDRAISER_ADMIN_PASSWORD` (≥ 8 characters) and
+  `FUNDRAISER_SESSION_SECRET` (≥ 32 characters — generate with `openssl rand -hex 32`).
+- **Supabase Auth mode:** set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+  and `FUNDRAISER_ADMIN_EMAILS` (comma-separated allowlist), plus
+  `FUNDRAISER_SESSION_SECRET`.
+
+Start development:
+
+```bash
+npm run dev
+```
+
+Open the local URL printed by Next.js. The public ledger loads immediately; the
+dashboard at `/fundraiser/admin` shows the sign-in form.
+
+## Supabase migration (production storage)
+
+With `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` set, every change is pushed to
+Supabase. Run the schema once — either in the Supabase SQL editor or with the CLI:
+
+```bash
+supabase db push
+# or paste supabase/migrations/20261223000000_fundraiser.sql
+```
+
+The migration creates `fundraiser_settings`, `contributions`, `import_batches` and
+`fundraiser_audit` with row-level security enabled and **no anon policies**: the server
+(service-role key) is the only reader/writer, and the public API masks names without
+consent. Without those variables the same code uses `data/fundraiser-store.json`
+(git-ignored) — the dashboard shows which mode is active.
+
+## Environment variables
+
+| Variable                          | Required | Purpose                                                                       |
+| --------------------------------- | -------: | ----------------------------------------------------------------------------- |
+| `FUNDRAISER_ADMIN_PASSWORD`       | Password mode | Admin password (≥ 8 chars) for `/fundraiser/admin` sign-in.               |
+| `FUNDRAISER_SESSION_SECRET`       |    Yes   | Signs the admin session cookie (≥ 32 chars). `openssl rand -hex 32`.          |
+| `SUPABASE_URL`                    |    No    | Supabase project URL for production storage (with service-role key).          |
+| `SUPABASE_SERVICE_ROLE_KEY`       |    No    | Server-only service-role key. Never expose to the browser.                    |
+| `NEXT_PUBLIC_SUPABASE_URL`        |    No    | Enables Supabase Auth sign-in for the dashboard.                              |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY`   |    No    | Supabase anon key used by the auth client.                                    |
+| `FUNDRAISER_ADMIN_EMAILS`         |    No    | Comma-separated allowlist of admin emails for Supabase Auth sign-in.          |
+
+Never commit real values. `.env.local` is ignored by Git; `.env.example` contains
+placeholders only.
+
+## Security model
+
+- The public API returns **verified, incoming, non-refund contributions only**; names are
+  masked unless the contributor consented. Raw statements, account numbers, UPI IDs and
+  transaction references are never stored or published — only parsed, sanitized rows
+  (phone numbers stripped, transaction IDs stored as hashes).
+- Admin routes (`/api/fundraiser/admin/*`) require a signed, HttpOnly session cookie;
+  unauthenticated requests get `401 admin_sign_in_required`. Sign-in attempts are
+  constant-time compared.
+- API routes enforce same-origin browser requests and return uniform JSON errors.
+- Pages ship a per-request nonce Content-Security-Policy with `frame-ancestors 'none'`,
+  plus HSTS, nosniff and Referrer-Policy headers (see `next.config.ts` and `src/proxy.ts`).
+
+## Scripts
+
+| Command               | Purpose                                          |
+| --------------------- | ------------------------------------------------ |
+| `npm run dev`         | Start Next.js development server.                |
+| `npm run build`       | Production build.                                |
+| `npm run start`       | Start the production server from `.next`.        |
+| `npm run lint`        | Run ESLint.                                      |
+| `npm run typecheck`   | Generate Next route types and run TypeScript.    |
+| `npm test`            | Run the unit tests (vitest).                     |
+| `npm run format`      | Format the repository with Prettier.             |
+
+## Testing
+
+`tests/unit/fundraiser-parse.test.ts` covers Navi CSV parsing, integer-paise money
+arithmetic, sender extraction, de-duplication by transaction ID, repeat-contributor
+detection, masking, and goal progress — 11 tests against `tests/fixtures/navi-sample.csv`.
+
+```bash
+npm test
+```
+
+## Project structure
+
+```text
+src/app/                    Root layout, public ledger (/), 404/error pages
+src/app/fundraiser/admin/   Leader dashboard (import, review, publish, audit)
+src/app/api/fundraiser/     Public ledger API + admin login/upload/publish/data/settings/export
+src/lib/fundraiser/         Money, statement parsing, aggregation, PDF report, client OCR
+src/server/fundraiser/      Admin auth, statement extraction, Supabase/local store
+supabase/migrations/        Fundraiser schema (RLS on, no anon policies)
+docs/FUNDRAISER.md          Deep-dive documentation for the system
+tests/unit/                 Fundraiser parsing and ledger tests
+```
+
+## Deployment
+
+1. Import this repository in Vercel (the included `vercel.json` selects the Next.js
+   framework and `iad1` region).
+2. Add the environment variables above in **Production**: `FUNDRAISER_ADMIN_PASSWORD`,
+   `FUNDRAISER_SESSION_SECRET`, and optionally the Supabase pairs.
+3. Run the Supabase migration if you use Supabase storage.
+4. Deploy. After changing env vars, redeploy so functions pick up the new configuration.

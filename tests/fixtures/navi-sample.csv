@@ -1,0 +1,29 @@
+Date,Transaction details,Account,Amount
+"15 Dec 2026
+1:36 PM","Received from ANITA SHARMA
+UPI txn ID: 999111222333
+Note: Payment from PhonePe",Example Bank - 1234,"₹2,000"
+"12 Dec 2026
+12:26 PM","Received from MEENA KUMARI
+UPI txn ID: 999111222334
+Note: Paid via Navi UPI",Example Bank - 1234,"₹1,500"
+"11 Dec 2026
+7:03 PM","Received from RAMESH PATEL
+UPI txn ID: 999111222335
+Note: UPI",Example Bank - 1234,₹192
+"6 Dec 2026
+6:58 PM","Received from RAMESH PATEL
+UPI txn ID: 999111222336
+Note: UPI",Example Bank - 1234,₹77
+"20 Dec 2026
+4:08 PM","Paid to Rahul Kumar
+UPI txn ID: 999111222337
+Note: Paid super fast with Navi UPI",Example Bank - 1234,₹20
+"15 Dec 2026
+6:51 PM","Self Transferred to, Example Bank - 1234
+UPI txn ID: 999111222338
+Note: Paid via Navi UPI",Example Bank - 1234,₹300
+"15 Dec 2026
+4:05 PM","Paid to IRCTC
+UPI txn ID: 999111222339
+Note: 9876543210",Example Bank - 1234,"₹1,444.05"
