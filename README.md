@@ -28,9 +28,9 @@ stored — only parsed, sanitized rows.
 
 - Node.js `^22.18.0 || ^24.0.0`
 - npm
-- Optional: a Supabase project for production persistence and/or Supabase Auth for
-  admin sign-in. Without Supabase the app runs in **local fallback mode** against a
-  git-ignored `data/fundraiser-store.json` file.
+- A Supabase project for production persistence and admin authentication.
+  Without Supabase, the public ledger can run in local fallback mode against a
+  git-ignored `data/fundraiser-store.json` file, but admin sign-in is disabled.
 
 ## Local setup
 
@@ -46,13 +46,41 @@ Copy the example environment file:
 cp .env.example .env.local
 ```
 
-Configure admin sign-in (pick one mode):
+Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`,
+using the same project as the ledger. Then set up the admin account below.
 
-- **Password mode (default):** set `FUNDRAISER_ADMIN_PASSWORD` (≥ 8 characters) and
-  `FUNDRAISER_SESSION_SECRET` (≥ 32 characters — generate with `openssl rand -hex 32`).
-- **Supabase Auth mode:** set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-  and `FUNDRAISER_ADMIN_EMAILS` (comma-separated allowlist), plus
-  `FUNDRAISER_SESSION_SECRET`.
+### Set up the admin in Supabase (required before deploying)
+
+1. Open the Supabase project → Authentication → Users. Create or select an
+   email/password user, and confirm the email. Do not enable public registration
+   unless you separately need it.
+2. Copy that user's ID. In the Supabase SQL Editor, run the following, replacing
+   the placeholder UUID with the **specific admin user's ID**:
+
+   ```sql
+   update auth.users
+   set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
+       || '{"fundraiser_admin": true}'::jsonb
+   where id = '<ADMIN_USER_UUID>'::uuid;
+   ```
+
+3. Sign in at `/fundraiser/admin` with the Supabase user's email and password.
+   Password changes and recovery are managed through Supabase Authentication.
+   No Vercel-held admin password, email allowlist or custom signing secret is used.
+
+To revoke admin access, run:
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) - 'fundraiser_admin'
+where id = '<ADMIN_USER_UUID>'::uuid;
+```
+
+This permission is checked against the current Supabase user on every admin API
+request; users cannot grant themselves access via user metadata. Existing
+password-only sessions stop working after the authentication upgrade, so create
+and authorize the admin before deploying. No database migration is necessary for
+the Auth role.
 
 Start development:
 
@@ -104,15 +132,14 @@ consent. Without those variables the same code uses `data/fundraiser-store.json`
 
 ## Environment variables
 
-| Variable                          | Required | Purpose                                                                       |
-| --------------------------------- | -------: | ----------------------------------------------------------------------------- |
-| `FUNDRAISER_ADMIN_PASSWORD`       | Password mode | Admin password (≥ 8 chars) for `/fundraiser/admin` sign-in.               |
-| `FUNDRAISER_SESSION_SECRET`       |    Yes   | Signs the admin session cookie (≥ 32 chars). `openssl rand -hex 32`.          |
-| `SUPABASE_URL`                    |    No    | Supabase project URL for production storage (with service-role key).          |
-| `SUPABASE_SERVICE_ROLE_KEY`       |    No    | Server-only service-role key. Never expose to the browser.                    |
-| `NEXT_PUBLIC_SUPABASE_URL`        |    No    | Enables Supabase Auth sign-in for the dashboard.                              |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY`   |    No    | Supabase anon key used by the auth client.                                    |
-| `FUNDRAISER_ADMIN_EMAILS`         | Email mode | Required comma-separated allowlist for Supabase Auth admin sign-in.          |
+| Variable                    | Required for admin/production | Purpose |
+| --------------------------- | ----------------------------: | ------- |
+| `SUPABASE_URL`              | Yes | Supabase project URL for storage and authentication. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Backend-only service-role/secret key; never expose it to the browser. |
+
+Legacy `FUNDRAISER_ADMIN_PASSWORD`, `FUNDRAISER_ADMIN_EMAILS`,
+`FUNDRAISER_SESSION_SECRET` and the old public Auth variables are no longer read
+by admin authentication. Remove obsolete settings after the new login works.
 
 Never commit real values. `.env.local` is ignored by Git; `.env.example` contains
 placeholders only.
@@ -123,9 +150,14 @@ placeholders only.
   masked unless the contributor consented. Raw statements, account numbers, UPI IDs and
   transaction references are never stored or published — only parsed, sanitized rows
   (phone numbers stripped, transaction IDs stored as hashes).
-- Admin routes (`/api/fundraiser/admin/*`) require a signed, HttpOnly session cookie;
-  unauthenticated requests get `401 admin_sign_in_required`. Sign-in attempts are
-  constant-time compared.
+- Admin routes (`/api/fundraiser/admin/*`) verify a Supabase-issued access token
+  and require `app_metadata.fundraiser_admin === true` on the current user. The
+  token is kept in an HttpOnly, SameSite=Strict cookie (Secure in production);
+  it is never sent in JSON or stored in browser JavaScript. Users sign in again
+  when the access token expires; refresh tokens are not retained. Requests
+  without an authenticated admin get `401 admin_sign_in_required`.
+- Sign-in uses a fresh Supabase client per request, separate from the server's
+  privileged ledger client. No user-controlled metadata is used for permission checks.
 - API routes enforce same-origin browser requests and return uniform JSON errors.
 - Pages ship a per-request nonce Content-Security-Policy with `frame-ancestors 'none'`,
   plus HSTS, nosniff and Referrer-Policy headers (see `next.config.ts` and `src/proxy.ts`).
@@ -169,10 +201,11 @@ tests/unit/                 Fundraiser parsing and ledger tests
 
 1. Import this repository in Vercel (the included `vercel.json` selects the Next.js
    framework and `iad1` region).
-2. Add the environment variables above in **Production**: `FUNDRAISER_ADMIN_PASSWORD`,
-   `FUNDRAISER_SESSION_SECRET`, and optionally the Supabase pairs.
-3. Run all three Supabase migrations in order for production storage.
-4. Deploy. After changing env vars, redeploy so functions pick up the new configuration.
+2. Configure the existing `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in
+   **Production**. No admin credential or custom session-secret variables are required.
+3. Run all four Supabase migrations in order for production storage, and create
+   and authorize the Supabase administrator as described above.
+4. Deploy and verify the email/password login before removing obsolete settings.
 
 ### Review and recognition
 - Remove individual unrelated transactions or all excluded rows from a preview; use the Removed tab to restore them.

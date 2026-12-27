@@ -62,12 +62,19 @@ export default function AdminPage() {
 
   async function login(e: React.FormEvent) {
     e.preventDefault(); setError(null); setBusy("login");
-    const res = await fetch("/api/fundraiser/admin/login", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password, ...(email ? { email } : {}) }),
-    });
-    setBusy(null);
-    if (res.ok) { setPassword(""); await load(); } else setError("Those credentials don’t match. Check them and try again.");
+    try {
+      const res = await fetch("/api/fundraiser/admin/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      if (!res.ok) throw new Error(await responseMessage(res, "Sign-in failed. Check your admin credentials."));
+      setPassword("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Sign-in failed. Please try again.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   function openReview(batch: ImportBatch, known: Contribution[]) {
@@ -234,8 +241,8 @@ export default function AdminPage() {
         <h1 className="text-3xl font-bold tracking-tight">Fundraiser dashboard</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">Sign in to manage and verify contributions.</p>
         <form onSubmit={login} className="mt-8 space-y-3">
-          <label className="block text-sm">Admin email <span className="text-muted">(Supabase Auth, if configured)</span>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="username" className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" placeholder="you@example.org" />
+          <label className="block text-sm">Admin email
+            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required autoComplete="username" className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" placeholder="you@example.org" />
           </label>
           <label className="block text-sm">Password
             <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required autoComplete="current-password" className="mt-1 w-full rounded-lg border border-line bg-field px-3 py-2.5" />

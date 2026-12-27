@@ -12,12 +12,12 @@ const RESPONSES: Record<ErrorCode, { status: number; message: string }> = {
   },
   admin_sign_in_failed: {
     status: 401,
-    message: "Those credentials don’t match. Check them and try again.",
+    message: "Sign-in failed. Check your admin credentials and access.",
   },
   admin_not_configured: {
     status: 503,
     message:
-      "Admin sign-in isn’t set up. Set FUNDRAISER_ADMIN_PASSWORD and FUNDRAISER_SESSION_SECRET, or configure Supabase Auth.",
+      "Admin sign-in requires a configured Supabase connection. Contact the fundraiser administrator.",
   },
   upload_unreadable: {
     status: 422,

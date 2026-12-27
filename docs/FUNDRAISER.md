@@ -21,12 +21,21 @@ Without those variables the same code uses `data/fundraiser-store.json` (git-ign
 
 ## Auth
 
-- **Password mode** (default): `FUNDRAISER_ADMIN_PASSWORD` (≥ 8 chars) + `FUNDRAISER_SESSION_SECRET` (≥ 32 chars, or reuse `SESSION_SECRET`).
-- **Supabase Auth mode**: set `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `FUNDRAISER_ADMIN_EMAILS` (comma-separated allowlist). Sign-in goes through Supabase Auth; the allowlisted email becomes the admin actor.
+Admin sign-in is handled exclusively by Supabase Authentication (email and password).
+Create or select a confirmed user in Authentication → Users, and grant the trusted
+`app_metadata.fundraiser_admin` flag using the SQL in the [README](../README.md).
+All privileged requests validate the Supabase token and the current admin role;
+ordinary Auth users cannot manage the ledger. No Vercel-held admin credentials,
+email allowlist, or custom session signing secret are used.
+
+The access token is held in an HttpOnly cookie and expires with the Supabase token.
+Refresh tokens are not retained; sign in again upon expiration. Without a Supabase
+connection, admin sign-in is disabled.
 
 ## Environment
 
-See `.env.example`. Never commit real keys. On Vercel, add the variables in Production and redeploy.
+See `.env.example`. Keep only the Supabase connection settings in the server
+environment, never commit real keys, and authorize the Supabase admin before deployment.
 
 ## Limits to know
 
