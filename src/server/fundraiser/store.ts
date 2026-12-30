@@ -40,6 +40,8 @@ export interface FundraiserStore {
   saveBatch(batch: ImportBatch): Promise<void>;
   writeReview(batch: ImportBatch, candidates: Contribution[], actor: string, publish: boolean, duplicates?: number): Promise<ReviewWriteResult>;
   deleteRecords(request: DeletionRequest, actor: string): Promise<DeletionResult>;
+  addContribution(contribution: Contribution): Promise<void>;
+  setAllConsent(consent: boolean): Promise<{ updated: number }>;
   updateContribution(contribution: Contribution): Promise<void>;
   markVerified(at: string): Promise<void>;
   audit(actor: string, action: string, detail: string, fingerprint?: string): Promise<void>;
@@ -139,6 +141,24 @@ class LocalStore implements FundraiserStore {
     data.audit.unshift({ id: randomUUID(), at: now, actor, action: publish ? "batch.published" : "draft.saved", detail: publish ? `${verifiedAdded} verified public contributions; ${inserted.length - verifiedAdded} private ledger rows; ${duplicateCount} duplicates skipped.` : `${removed} transactions removed from the draft; nothing published.` });
     await this.save(data);
     return { ok: true, added: inserted.length, verifiedAdded, duplicates: duplicateCount, removed, updated: 0 };
+  }
+  async addContribution(contribution: Contribution) {
+    const data = await this.load();
+    if (data.contributions.some((c) => c.id === contribution.id)) {
+      throw new ApiError("invalid_request", { message: "That contribution is already in the ledger." });
+    }
+    data.contributions.unshift(contribution);
+    await this.save(data);
+  }
+  async setAllConsent(consent: boolean) {
+    const data = await this.load();
+    const at = new Date().toISOString();
+    let updated = 0;
+    for (const c of data.contributions) {
+      if (c.consent !== consent) { c.consent = consent; c.updatedAt = at; updated++; }
+    }
+    if (updated) await this.save(data);
+    return { updated };
   }
   async updateContribution(contribution: Contribution) {
     const data = await this.load();
@@ -319,6 +339,20 @@ class SupabaseStore implements FundraiserStore {
     }
     if (!data?.ok) throw reviewChanged();
     return data as ReviewWriteResult;
+  }
+  async addContribution(contribution: Contribution): Promise<void> {
+    const { error } = await this.client().from("contributions").insert(contributionToRow(contribution));
+    if (error) {
+      if (error.code === "23505") throw new ApiError("invalid_request", { message: "That contribution is already in the ledger." });
+      throw error;
+    }
+  }
+  async setAllConsent(consent: boolean): Promise<{ updated: number }> {
+    const { count, error } = await this.client().from("contributions")
+      .update({ consent, updated_at: new Date().toISOString() }, { count: "exact" })
+      .eq("consent", !consent);
+    if (error) throw error;
+    return { updated: count ?? 0 };
   }
   async updateContribution(contribution: Contribution): Promise<void> {
     const { error } = await this.client().from("contributions").update(contributionToRow(contribution))
