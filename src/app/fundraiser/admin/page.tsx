@@ -1,11 +1,12 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, HeartHandshake, LogOut, ShieldCheck, Trash2, UploadCloud, Search } from "lucide-react";
+import { ArrowUpRight, Eye, EyeOff, HeartHandshake, LogOut, ShieldCheck, Trash2, UploadCloud, Search, UserPlus } from "lucide-react";
 import { contributors, possibleMatches, repeatContributors, totals } from "@/lib/fundraiser/aggregate";
 import { formatINR } from "@/lib/fundraiser/money";
 import { ocrImageToText } from "@/lib/fundraiser/ocr";
-import { RECOGNITION_THEMES, type Contribution, type ImportBatch, type FundraiserSettings, type AuditEntry, type ReviewDecision, type RecognitionTheme, type ParsedTransaction } from "@/lib/fundraiser/types";
+import { type ManualContributionInput } from "@/lib/fundraiser/manual";
+import { RECOGNITION_THEMES, type Contribution, type ImportBatch, type FundraiserSettings, type AuditEntry, type ReviewDecision, type RecognitionTheme, type ParsedTransaction, type PaymentMethod } from "@/lib/fundraiser/types";
 import { initialReview, canVerify } from "@/lib/fundraiser/review";
 import { DraftReviewPanel } from "@/components/draft-review-panel";
 import { ZeroDayManager } from "@/components/zero-day-manager";
@@ -228,6 +229,42 @@ export default function AdminPage() {
     } finally { setBusy(null); }
   }
 
+  async function addManualContribution(input: ManualContributionInput): Promise<boolean> {
+    if (busy) return false;
+    setBusy("manual-add"); setError(null); setNotice(null);
+    try {
+      const res = await fetch("/api/fundraiser/admin/contributions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) throw new Error(await responseMessage(res, "Could not add this contribution. Check the name, amount and date."));
+      const result = await res.json() as { contribution: Contribution };
+      await load();
+      setNotice(`${result.contribution.senderName} added — ${formatINR(result.contribution.amountPaise)} on ${result.contribution.dateISO} (${result.contribution.status}).`);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not add this contribution.");
+      return false;
+    } finally { setBusy(null); }
+  }
+
+  async function setAllVisibility(consent: boolean) {
+    if (busy) return;
+    setBusy("visibility"); setError(null); setNotice(null);
+    try {
+      const res = await fetch("/api/fundraiser/admin/visibility", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ consent }),
+      });
+      if (!res.ok) throw new Error(await responseMessage(res, "Could not update name visibility."));
+      const result = await res.json() as { updated: number };
+      await load();
+      setNotice(consent ? `All names are now public (${result.updated} rows updated).` : `All names are now hidden (${result.updated} rows updated).`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update name visibility.");
+    } finally { setBusy(null); }
+  }
+
   if (checkingSession) {
     return <main className="mx-auto grid min-h-svh place-items-center px-5"><p className="text-muted" role="status">Checking your session…</p></main>;
   }
@@ -353,6 +390,7 @@ export default function AdminPage() {
       {tab === "ledger" && data && (
         <section className="mt-8">
           <ZeroDayManager dates={data.zeroDays ?? []} busy={!!busy} onChange={changeZeroDays} />
+          <ManualAddForm busy={busy === "manual-add"} onAdd={addManualContribution} />
           <div className="flex flex-wrap gap-3">
             <a className="rounded-lg border border-line px-4 py-2 text-sm font-medium" href="/api/fundraiser/admin/export?format=csv">Export CSV</a>
             <a className="rounded-lg border border-line px-4 py-2 text-sm font-medium" href="/api/fundraiser/admin/export?format=pdf">Export PDF</a>
@@ -361,6 +399,13 @@ export default function AdminPage() {
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-field px-3 py-2.5 text-sm"><Search size={17} aria-hidden /><input aria-label="Search ledger transactions" value={ledgerQuery} onChange={(e) => setLedgerQuery(e.target.value)} placeholder="Search name, date or amount" className="min-w-0 flex-1 bg-transparent outline-none" /></label>
             <button type="button" onClick={() => setTab("import")} className="rounded-lg border border-line px-3 py-2.5 text-sm font-semibold">Manage statements</button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-field px-4 py-3">
+            <p className="text-sm text-muted">{data.contributions.filter((c) => c.consent && c.senderName).length} of {data.contributions.filter((c) => c.senderName).length} names currently public</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={!!busy || data.contributions.every((c) => !c.senderName || c.consent)} onClick={() => void setAllVisibility(true)} className="flex min-h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-semibold disabled:opacity-50"><Eye size={16} aria-hidden /> Show all names</button>
+              <button type="button" disabled={!!busy || data.contributions.every((c) => !c.consent)} onClick={() => void setAllVisibility(false)} className="flex min-h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-semibold disabled:opacity-50"><EyeOff size={16} aria-hidden /> Hide all names</button>
+            </div>
           </div>
           <div className="mt-3 divide-y divide-line/60 rounded-xl border border-line bg-field px-4">
             {data.contributions.length === 0 && <p className="py-6 text-muted">No contributions yet. Import a statement on the Import tab.</p>}
@@ -461,6 +506,59 @@ function DeleteConfirmation({ target, busy, onClose, onConfirm }: { target: Dele
         <button type="button" disabled={busy} onClick={() => onConfirm(removeLinked)} className="min-h-11 rounded-lg bg-danger px-4 font-semibold text-canvas disabled:opacity-60">{busy ? "Deleting…" : statement ? "Delete statement" : "Delete transaction"}</button>
       </div>
     </dialog>
+  );
+}
+
+function ManualAddForm({ busy, onAdd }: { busy: boolean; onAdd: (input: ManualContributionInput) => Promise<boolean> }) {
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+  const [time, setTime] = useState("");
+  const [method, setMethod] = useState<PaymentMethod>("UPI");
+  const [status, setStatus] = useState<"verified" | "pending">("verified");
+  const [consent, setConsent] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const saved = await onAdd({ senderName: name, amountRupees: amount, dateISO: date, time: time.trim() || null, method, status, consent });
+    if (saved) { setName(""); setAmount(""); setTime(""); setConsent(false); }
+  }
+
+  const inputClass = "mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2.5";
+  return (
+    <form onSubmit={submit} className="mb-6 rounded-xl border border-line bg-field p-5 sm:p-6">
+      <div className="flex items-center gap-2 text-sm font-semibold text-accent"><UserPlus size={18} aria-hidden /> Add a contribution by hand</div>
+      <p className="mt-1 text-sm text-muted">No statement needed — type in one gift and it joins the ledger immediately.</p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="text-sm font-medium">Contributor name
+          <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} placeholder="e.g. Priya Sharma" className={inputClass} />
+        </label>
+        <label className="text-sm font-medium">Amount (₹)
+          <input value={amount} onChange={(e) => setAmount(e.target.value)} required inputMode="decimal" placeholder="e.g. 1500" className={`${inputClass} tabular-nums`} />
+        </label>
+        <label className="text-sm font-medium">Date
+          <input value={date} onChange={(e) => setDate(e.target.value)} required type="date" max={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })} className={inputClass} />
+        </label>
+        <label className="text-sm font-medium">Time <span className="font-normal text-muted">(optional)</span>
+          <input value={time} onChange={(e) => setTime(e.target.value)} placeholder="4:08 PM" className={inputClass} />
+        </label>
+        <label className="text-sm font-medium">Method
+          <select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)} className={inputClass}>
+            {(["UPI", "IMPS", "NEFT", "RTGS", "Card", "Cash", "Bank transfer", "Unknown"] as PaymentMethod[]).map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium">Status
+          <select value={status} onChange={(e) => setStatus(e.target.value as "verified" | "pending")} className={inputClass}>
+            <option value="verified">Verified (public)</option>
+            <option value="pending">Pending (private)</option>
+          </select>
+        </label>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Show name publicly (consent given)</label>
+        <button disabled={busy} className="rounded-lg bg-ink px-5 py-2.5 font-semibold text-canvas disabled:opacity-50">{busy ? "Adding…" : "Add contribution"}</button>
+      </div>
+    </form>
   );
 }
 
